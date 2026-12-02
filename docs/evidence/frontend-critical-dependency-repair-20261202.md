@@ -30,7 +30,7 @@ On code patch commit `11525593e47e0562af8d615bbd5bb57701334b57`, all five PR wor
 | Generate SBOM | PASS | 46947551449 |
 | Gemini Dispatch | PASS | 46947551452 |
 
-The CI workflow runs on `ubuntu-latest`; these results do not constitute Windows-specific validation. The evidence-only commit updating this record is a new PR head and will receive a fresh set of checks.
+The CI workflow runs on `ubuntu-latest`; these results do not constitute Windows-specific validation. After the initial run, an evidence-only update became PR head `0f75a888e95eba4317bb01d7ed65208b19c7143e`. On that head, CI — Clean-Clone Baseline, Repository Integrity, Security and Dependency Review, and Generate SBOM all completed successfully. The clean-clone workflow includes Docker builds. These runs used `ubuntu-latest`; Windows-specific validation is still outstanding.
 
 ## Review and limits
 
