@@ -1,6 +1,8 @@
 name: Containers
 
 on:
+  pull_request:
+    branches: [master]
   push:
     branches: [master]
   workflow_dispatch:
@@ -11,7 +13,7 @@ concurrency:
 
 permissions:
   contents: read
-  # No packages:write on PR — this workflow does not run on pull_request
+  # Builds and scans only; no image publication or repository writes.
 
 jobs:
   build-scan:
@@ -46,3 +48,6 @@ jobs:
         run: trivy image --exit-code 1 --severity CRITICAL,HIGH acing-identity:ci
       - name: Trivy Device Trust
         run: trivy image --exit-code 1 --severity CRITICAL,HIGH acing-device-trust:ci
+      - name: Smoke-test service images
+        shell: bash
+        run: bash scripts/smoke-service-images.sh

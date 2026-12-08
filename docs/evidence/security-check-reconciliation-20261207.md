@@ -58,3 +58,32 @@ remain a separate follow-up requiring compatibility validation. This draft
 consolidates selected repairs from #254/#263/#264; it does not supersede their
 unrelated changes or authorize merging them. Required review and repository
 controls remain in effect. No deployment or production-readiness claim.
+
+## Hosted reconciliation and validation-gap correction
+
+At published head `992cb3a192c51d11d62a28ac072b34be7bda52c3`, Windows frontend
+validation, all four Security and Dependency Review jobs, clean-clone CI,
+repository integrity, SBOM, CodeQL and SonarCloud passed. See runs 47994813618,
+47994813539 and 47994813649. The green Container Build job built Gateway and
+frontend only; it did not scan or build the changed Identity/DeviceTrust images.
+Their separate Containers workflow previously ran only on master/manual dispatch.
+
+The next revision enables that existing digest-verified Trivy high/critical gate
+on PRs and adds disposable service-image checks for liveness, database/cache
+readiness and missing/invalid-token 401 responses. It uses fresh generated test
+keys, loopback-only host ports and cleanup on exit. No schema, valid-login,
+authenticated business-flow, revocation or cross-user isolation coverage is
+claimed by this smoke check. Local Docker/.NET are unavailable; hosted execution
+is required. Shell syntax, workflow YAML and whitespace are checked locally.
+
+The frontend image previously copied only package.json and ran npm install; its
+CI log resolved Next.js 16.5.1 while locked validation used 16.4.6. Copying the
+lockfile and using npm ci binds container installation to the audited graph.
+
+Remote master-stabilization ruleset 23200339 is active on master: one approving
+review, stale approval dismissal, last-push approval, resolved review threads,
+three required CI checks and strict up-to-date status; deletion and force pushes
+are restricted. A repository-role PR bypass exists. No bypass was used. PR #265
+has zero review submissions at inspection; independent approval remains absent.
+The earlier POLICY_UNVERIFIED statements elsewhere are historical and need
+separate reconciliation; this evidence establishes only the inspected ruleset.
