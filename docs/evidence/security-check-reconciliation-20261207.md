@@ -87,3 +87,16 @@ are restricted. A repository-role PR bypass exists. No bypass was used. PR #265
 has zero review submissions at inspection; independent approval remains absent.
 The earlier POLICY_UNVERIFIED statements elsewhere are historical and need
 separate reconciliation; this evidence establishes only the inspected ruleset.
+
+### Container scan result and remediation
+
+Containers run 47997409042 built both service images successfully. Trivy then
+rejected Identity with seven HIGH Alpine findings (zero runtime .NET findings):
+BusyBox CVE-2026-140044 and OpenSSL CVE-2026-107494/CVE-2026-124709, with fixes
+reported at BusyBox 1.37.0-r32 and OpenSSL 3.5.10-r0. DeviceTrust scan and smoke
+were skipped after that failure. Both services and installer copies now apply
+apk upgrade --no-cache after the pinned runtime base. This deliberately consumes
+current Alpine repository fixes; the base digest alone no longer identifies the
+complete installed OS package set. Hosted scans must validate the resulting
+images; immutable release-image/SBOM capture remains a release requirement.
+No severity reduction, ignore-unfixed option or vulnerability exception added.
