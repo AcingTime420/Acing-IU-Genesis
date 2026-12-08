@@ -40,9 +40,10 @@ done
 docker run -d --name "${task_prefix}-identity" --network "$task_network" --env-file "$task_env" \
   -p 127.0.0.1::8080 acing-identity:ci >/dev/null
 docker run -d --name "${task_prefix}-trust" --network "$task_network" --env-file "$task_env" \
-  -p 127.0.0.1::8080 acing-device-trust:ci >/dev/null
+  -p 127.0.0.1::8081 acing-device-trust:ci >/dev/null
 for service in identity trust; do
-  task_port="$(docker inspect --format '{{(index (index .NetworkSettings.Ports "8080/tcp") 0).HostPort}}' "${task_prefix}-${service}")"
+  if [[ "$service" == identity ]]; then task_container_port=8080; else task_container_port=8081; fi
+  task_port="$(docker inspect --format "{{(index (index .NetworkSettings.Ports \"${task_container_port}/tcp\") 0).HostPort}}" "${task_prefix}-${service}")"
   task_url="http://127.0.0.1:${task_port}"
   curl --fail --silent --show-error --retry 20 --retry-delay 2 --retry-all-errors --retry-max-time 60 \
     --max-time 10 "${task_url}/health/live" >/dev/null
