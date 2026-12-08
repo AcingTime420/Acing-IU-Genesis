@@ -44,7 +44,7 @@ docker run -d --name "${task_prefix}-trust" --network "$task_network" --env-file
 for service in identity trust; do
   task_port="$(docker inspect --format '{{(index (index .NetworkSettings.Ports "8080/tcp") 0).HostPort}}' "${task_prefix}-${service}")"
   task_url="http://127.0.0.1:${task_port}"
-  curl --fail --silent --show-error --retry 20 --retry-delay 2 --retry-connrefused \
+  curl --fail --silent --show-error --retry 20 --retry-delay 2 --retry-all-errors --retry-max-time 60 \
     --max-time 10 "${task_url}/health/live" >/dev/null
   curl --fail --silent --show-error --max-time 15 "${task_url}/health/ready" >/dev/null
   if [[ "$service" == identity ]]; then task_path='/api/auth/me'; else task_path='/api/trust/devices'; fi
