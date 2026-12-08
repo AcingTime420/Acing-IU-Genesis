@@ -1,0 +1,114 @@
+name: Windows Frontend Validation
+
+on:
+  pull_request:
+    branches: ["master"]
+    paths:
+      - "frontend/**"
+      - ".github/workflows/windows-frontend-validation.yml"
+  push:
+    branches: ["master"]
+    paths:
+      - "frontend/**"
+      - ".github/workflows/windows-frontend-validation.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  frontend-windows:
+    name: Frontend Install, Audit, Lint, and Build (Windows)
+    runs-on: windows-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+
+      - name: Set up Node.js
+        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020
+        with:
+          node-version: "22"
+          cache: "npm"
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Capture runner resource snapshot
+        shell: pwsh
+        run: |
+          $os = Get-CimInstance Win32_OperatingSystem
+          $freeMemoryMiB = [math]::Round($os.FreePhysicalMemory / 1024)
+          $freeDiskGiB = [math]::Round((Get-PSDrive -Name D).Free / 1GB, 2)
+          $nodeVersion = (& node --version).Trim()
+          $npmVersion = (& npm --version).Trim()
+          $snapshot = @(
+            "# Windows Frontend Validation Evidence",
+            "",
+            "- Commit: $env:GITHUB_SHA",
+            "- Runner: $env:ImageOS $env:ImageVersion",
+            "- OS: $($os.Caption) $($os.Version)",
+            "- Free memory before install (MiB): $freeMemoryMiB",
+            "- Free D: drive space before install (GiB): $freeDiskGiB",
+            "- Node: $nodeVersion",
+            "- npm: $npmVersion",
+            "- Workflow run: $env:GITHUB_SERVER_URL/$env:GITHUB_REPOSITORY/actions/runs/$env:GITHUB_RUN_ID"
+          )
+          $snapshot | Set-Content -LiteralPath (Join-Path $env:GITHUB_WORKSPACE "windows-validation-evidence.md") -Encoding utf8
+          $snapshot | Add-Content -LiteralPath $env:GITHUB_STEP_SUMMARY
+
+      - name: Install lockfile-pinned dependencies
+        id: install
+        run: npm ci
+        working-directory: frontend
+
+      - name: Audit dependencies
+        id: audit
+        run: npm audit --audit-level=high
+        working-directory: frontend
+
+      - name: Lint
+        id: lint
+        run: npm run lint
+        working-directory: frontend
+
+      - name: Run frontend tests when configured
+        id: tests
+        run: npm test --if-present
+        working-directory: frontend
+
+      - name: Build frontend
+        id: build
+        run: npm run build
+        working-directory: frontend
+
+      - name: Finalize validation record
+        if: always()
+        shell: pwsh
+        env:
+          INSTALL_RESULT: ${{ steps.install.outcome }}
+          AUDIT_RESULT: ${{ steps.audit.outcome }}
+          LINT_RESULT: ${{ steps.lint.outcome }}
+          TEST_RESULT: ${{ steps.tests.outcome }}
+          BUILD_RESULT: ${{ steps.build.outcome }}
+        run: |
+          $package = Get-Content -Raw frontend/package.json | ConvertFrom-Json
+          $testScript = if ($package.scripts.PSObject.Properties.Name -contains "test") { "configured" } else { "NOT CONFIGURED" }
+          $results = @(
+            "",
+            "## Validation results",
+            "- npm ci: $env:INSTALL_RESULT",
+            "- npm audit --audit-level=high: $env:AUDIT_RESULT",
+            "- npm run lint: $env:LINT_RESULT",
+            "- Frontend test script: $testScript (step result: $env:TEST_RESULT)",
+            "- npm run build: $env:BUILD_RESULT"
+          )
+          $evidencePath = Join-Path $env:GITHUB_WORKSPACE "windows-validation-evidence.md"
+          $results | Add-Content -LiteralPath $evidencePath -Encoding utf8
+          $results | Add-Content -LiteralPath $env:GITHUB_STEP_SUMMARY
+
+      - name: Archive Windows validation evidence
+        if: always()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        with:
+          name: windows-validation-evidence-${{ github.sha }}
+          path: windows-validation-evidence.md
+          if-no-files-found: error
+          retention-days: 30
