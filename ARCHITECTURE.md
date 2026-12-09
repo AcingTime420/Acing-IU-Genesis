@@ -11,8 +11,9 @@
 
 ## 1. Project overview
 
-**Acing IU: Genesis** is a custom Android-based OS security platform.  
-Its primary purpose is to provide hardware-backed security, boot integrity, and a hardened administrative interface for Acing OS devices.
+**Acing IU: Genesis** is a human-authority and digital sovereignty platform in development. Its intended architecture centers on explicit permission, narrowly scoped authority, independent enforcement, revocation and verifiable evidence for AI-assisted actions.
+
+The Android/Guardian component map below describes the historical experimental device-security research foundation, not a complete operating system or the entire intended ecosystem. Hardware-backed security and attestation remain targets unless independently validated on a specific revision and device. Anti-manipulation research, cognitive autonomy, education and intergenerational stewardship are proposed mission areas; they are not operational capabilities established by this document.
 
 ---
 
@@ -43,7 +44,7 @@ Its primary purpose is to provide hardware-backed security, boot integrity, and 
 
 ## 3. Component details
 
-### 3.1 Boot Integrity Layer ✅ Experimental
+### 3.1 Boot Integrity Layer 🧪 Experimental
 
 | File | Purpose |
 |---|---|
@@ -51,14 +52,14 @@ Its primary purpose is to provide hardware-backed security, boot integrity, and 
 | `system/security/guardian/boot/acing_vault_init` | Initialises the Acing Vault (hardware-backed key store emulator). |
 | `system/security/guardian/boot/acing_vault_check_tamper` | Detects runtime tampering of the vault. |
 
-### 3.2 Interface User (IU) Security ✅ Experimental
+### 3.2 Interface User (IU) Security 🧪 Experimental
 
 | File | Purpose |
 |---|---|
 | `system/security/guardian/iu_security/iu_security_init` | Protects admin UI mount points and runs anti-tamper checks. |
 | `system/security/guardian/auth/iu_auth_service` | Auth stub; placeholder for full biometric/strong-auth integration. |
 
-### 3.3 GuardianService ✅ Experimental
+### 3.3 GuardianService 🧪 Experimental
 
 Kotlin system service (`system/security/guardian/core/GuardianService.kt`) that orchestrates:
 
@@ -72,7 +73,7 @@ Kotlin system service (`system/security/guardian/core/GuardianService.kt`) that 
 `system/security/guardian/core/AcingVaultEmulator.kt` — software emulation of hardware-backed key storage for development.  
 Production target: TrustZone / hardware Keystore.
 
-### 3.5 Threat Engine ✅ Experimental
+### 3.5 Threat Engine 🧪 Experimental
 
 | File | Capability |
 |---|---|
@@ -80,11 +81,11 @@ Production target: TrustZone / hardware Keystore.
 | `threat/AnomalyDetector.kt` | Behavioural anomaly detection stub. |
 | `threat/NetworkThreatMonitor.kt` | Network traffic monitoring stub. |
 
-### 3.6 Policy & Compliance Engine ✅ Experimental
+### 3.6 Policy & Compliance Engine 🧪 Experimental
 
 `system/security/guardian/policy/policies.json` — declarative security policies (boot integrity, keystore init, tamper detection, biometric auth, secure workspace).
 
-### 3.7 Admin Dashboard ✅ Experimental
+### 3.7 Admin Dashboard 🧪 Experimental
 
 `system/security/guardian/dashboard/AdminDashboardSecurityCard.kt` — Compose/View component for displaying security posture in the admin UI.
 
@@ -94,7 +95,7 @@ Production target: TrustZone / hardware Keystore.
 
 | Artefact | Tool | Status |
 |---|---|---|
-| `guardian.jar` (Kotlin) | `kotlinc` + `jar` via `make` | ✅ Experimental |
+| `guardian.jar` (Kotlin) | `kotlinc` + `jar` via `make` | 🧪 Experimental |
 | Shell scripts / binaries | `make` copy rules | ✅ Implemented |
 | OS image | `build.sh` (placeholder) | 📋 Planned |
 

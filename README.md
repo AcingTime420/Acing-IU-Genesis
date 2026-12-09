@@ -1,11 +1,21 @@
 # Acing IU: Genesis
 
-> **A human-authority platform for AI-assisted actions, built around explicit
-> permission, narrowly scoped authority, independent enforcement, revocation,
-> and verifiable evidence.**
+> **A human-authority and digital sovereignty platform in development, integrating cybersecurity, trusted computing, AI governance and anti-manipulation research to protect human dignity, privacy, independent judgment and intergenerational freedom.**
 
-Genesis remains in development. This describes its purpose; capabilities require
-revision-specific validation.
+**Security by Foundation. Personal by Choice. Engineered for Trust.**
+
+Genesis seeks to preserve legitimate human authority over AI-assisted actions through explicit permission, narrowly scoped authority, independent enforcement, revocation and verifiable evidence. Its long-term mission is to develop a sustainable, independently assessable technological foundation that serves humanity without superseding its authority.
+
+The expanded mission includes research into digital deception and coercion, privacy-preserving communication analysis, education and intergenerational stewardship. Wabi-sabi-inspired humility, acceptance of human imperfection and continuous improvement are proposed philosophical principles, not adopted policy or operational features. Acceptance of imperfection does not excuse preventable security failures.
+
+Genesis remains in development; this describes its purpose, not a production-readiness, compliance, hardware-attestation or societal-impact claim. Capabilities require revision-specific validation. Anti-manipulation intelligence is proposed, not a verified operational capability.
+
+## Development status — 2026-12-09
+
+- The default branch retains the existing experimental Android/Guardian research foundation.
+- [PR #265](https://github.com/AcingTime420/Acing-IU-Genesis/pull/265) is an unmerged security reconciliation candidate. At head `2abf957afbc44b9d6affc8078d61be9d906a92d2`, 28 returned check runs had successful conclusions when reviewed on 2026-12-09. This is scoped candidate evidence, not deployment or independent certification.
+- Ten moderate npm findings, 19 lint warnings, missing frontend functional tests and broader authenticated integration coverage remain documented limitations.
+- Independent review, licensing resolution and production release evidence remain outstanding. Existing review and release controls must remain intact.
 
 ---
 
