@@ -11,8 +11,11 @@
 
 ## 1. Project overview
 
-**Acing IU: Genesis** is a custom Android-based OS security platform.  
-Its primary purpose is to provide hardware-backed security, boot integrity, and a hardened administrative interface for Acing OS devices.
+**Acing IU: Genesis** is a human-authority platform in development for AI-assisted actions, centered on explicit permission, narrowly scoped authority, independent enforcement, revocation, and verifiable evidence.
+
+This document describes the Guardian and Android research subsystem. Its component map is not an inventory of a completed operating system or a production human-authority runtime. Device trust, boot integrity, and administrative tooling are supporting research tracks. The vault described here is a software emulator; hardware-backed security is a target, not an established capability.
+
+Use [docs/CAPABILITY_REGISTER.md](docs/CAPABILITY_REGISTER.md) for the broader source inventory and maturity boundaries. A passing build or CI job establishes only the checks exercised at its recorded revision, not production enforcement, deployed availability, or independent assurance.
 
 ---
 
