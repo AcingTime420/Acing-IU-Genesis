@@ -36,7 +36,7 @@
 - PR #259 adds a separate read-only file inspector, but its own description confirms it does not repair the two legacy validators.
 - PR #263 addresses the critical `cross-spawn` advisory and reports hosted checks passing at `08b967c99bfe842f3fe95c34a5c0336a71696293`; independent human review remains outstanding.
 - PR #265 contains broader dependency/runtime and historical secret-scan reconciliation, including 907 historical fingerprints. Those exceptions require independent provenance review; an ignore entry is not proof that a finding was harmless.
-- The first CI attempt for the P0 remediation branch ended in `startup_failure` with zero jobs. A dedicated workflow was separated from the existing CI workflow to isolate the regression tests. Its result must be checked on the latest head before acceptance.
+- The first two workflow configurations ended in `startup_failure` with zero jobs and were removed. The regression test was then integrated as a step in the existing clean-clone baseline workflow. On head `e1071751cd4204f16c9453c40af55737e866d8a6`, the `Legacy firmware claim guard regression tests` step passed in the Repository Integrity job; the full clean-clone baseline was still running at the time of this record.
 
 ### Implemented on a draft branch
 
