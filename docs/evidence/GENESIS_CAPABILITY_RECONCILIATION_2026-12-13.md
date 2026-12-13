@@ -60,3 +60,14 @@ The current default branch should therefore not be used alone to assert that the
 4. Update the canonical capability register only after evidence is independently reviewed.
 5. Keep proposed philosophy and future roadmap separate from operational capability.
 6. Correct public claims whenever code, evidence, or limitations change.
+
+
+## 6. Anti-manipulation corpus provenance
+
+The available source records are not a single reconciled 410-item register:
+- GEN-RES-001 v0.1.0 reports 350 candidate requirements in 17 provisional case groups, with grouped ranges 001–350 but no individual-item list.
+- The December 11 audit describes a purported 410-item corpus and says only IDs 001–115 and 391–410 were directly accessible; IDs 116–390 were not.
+- A separate 50-entry governance register uses GOV/HUM/AIA/SEC/PRI/IND/CHD IDs and is not the GEN-AM corpus.
+- An out-of-range example ID `0690` remains unresolved.
+
+See [GEN-AM source reconciliation](../research/GEN-AM-REQUIREMENT-RECONCILIATION.md). Do not claim a full 410-item audit or complete one-to-one traceability.
