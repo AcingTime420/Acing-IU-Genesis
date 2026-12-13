@@ -46,7 +46,23 @@ jobs:
           chmod +x scripts/check-claim-surface.sh
           bash scripts/check-claim-surface.sh
 
-  # ── Job 2: Full validate-premerge (build + conditional compose) ────────
+  # ── Job 1a: Fail-closed legacy firmware claim regression tests ────────
+  firmware-claim-guard:
+    name: Firmware Claim Guard Regression Tests
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+
+      - name: Set up Python
+        uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
+        with:
+          python-version: "3.12"
+
+      - name: Run legacy validator fail-closed tests
+        run: python -m unittest discover -s tests/firmware -p "test_legacy_firmware_validators.py" -v
+
+  # ── Job 2: Full validate-premerge (build + conditional compose) ───────
   validate-baseline:
     name: Validate Pre-merge Baseline
     runs-on: ubuntu-latest
@@ -74,7 +90,6 @@ jobs:
       - name: Install Kotlin compiler
         shell: bash
         run: |
-          # Install Kotlin via SDKMAN or direct download
           KOTLIN_VERSION="2.0.0"
           curl -fsSL "https://github.com/JetBrains/kotlin/releases/download/v${KOTLIN_VERSION}/kotlin-compiler-${KOTLIN_VERSION}.zip" \
             -o /tmp/kotlin.zip
