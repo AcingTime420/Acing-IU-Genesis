@@ -138,6 +138,19 @@ Acing-IU-Genesis/
 
 ---
 
+## Current assurance and execution records
+
+| Purpose | Document |
+|---|---|
+| P0-P5 execution status and stop condition | [Integrated execution register](docs/execution/GENESIS_P0_P5_EXECUTION_REGISTER_2026-12-13.md) |
+| HumanAuthority threat analysis | [Supplemental threat model](docs/security/HUMAN_AUTHORITY_THREAT_MODEL.md) |
+| Capability status and evidence boundaries | [Capability reconciliation](docs/evidence/GENESIS_CAPABILITY_RECONCILIATION_2026-12-13.md) |
+| Independent reviewer instructions | [HumanAuthority review packet](docs/review/HUMAN_AUTHORITY_INDEPENDENT_REVIEW_PACKET.md) |
+| Operational recovery procedure | [Recovery runbook](docs/recovery/GENESIS_RECOVERY_RUNBOOK.md) |
+| Anti-manipulation source coverage | [GEN-AM requirement reconciliation](docs/research/GEN-AM-REQUIREMENT-RECONCILIATION.md) |
+
+These are proposed assurance and execution documents. They do not establish formal governance adoption, independent approval, production readiness, or completion of environment-dependent tests.
+
 ## Contributing
 
 See [CONTRIBUTING.md](CONTRIBUTING.md).  
