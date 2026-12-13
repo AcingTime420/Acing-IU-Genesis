@@ -1,3 +1,5 @@
+> **Current-state notice (2026-12-13):** This register is a historical baseline inventory recorded 2026-08-16 with a last claim-surface update of 2026-09-13. It is not a current capability certification and must not be used alone to describe December 2026 implementation status. See [the integrated P0–P5 execution register](execution/GENESIS_P0_P5_EXECUTION_REGISTER_2026-12-13.md) and [revision-specific capability reconciliation](evidence/GENESIS_CAPABILITY_RECONCILIATION_2026-12-13.md). Newer prototype results remain branch- and commit-specific until reviewed and integrated.
+
 # Acing IU: Genesis Capability Register
 
 **Status:** Phase 0 baseline inventory + Phase 4 Task 4.6 claim-surface review

@@ -1,3 +1,5 @@
+> **Scope notice (2026-12-13):** This file is the historical Guardian/Android threat-model baseline. It is not a complete threat model for the newer HumanAuthority and AI-assisted execution prototypes. See [the supplemental Human Authority threat model](docs/security/HUMAN_AUTHORITY_THREAT_MODEL.md). Do not infer production enforcement, device attestation, hardware isolation, or cross-provider security from this document.
+
 # Threat Model — Acing IU: Genesis
 
 > **Feature-status legend**

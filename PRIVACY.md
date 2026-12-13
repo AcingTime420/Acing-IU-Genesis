@@ -1,3 +1,5 @@
+> **Scope notice (2026-12-13):** This policy was written for the historical Guardian/Android research baseline. It does not yet provide a complete privacy notice for the newer HumanAuthority, reviewer, AI-provider, or connected-service prototypes. Their actual data flows, telemetry, retention, access controls, and deletion behavior must be separately inventoried before any broad privacy claim is made. See the [integrated execution register](docs/execution/GENESIS_P0_P5_EXECUTION_REGISTER_2026-12-13.md).
+
 # Privacy Policy — Acing IU: Genesis
 
 > **Feature-status legend**
