@@ -46,6 +46,9 @@ jobs:
           chmod +x scripts/check-claim-surface.sh
           bash scripts/check-claim-surface.sh
 
+      - name: Legacy firmware claim guard regression tests
+        run: python -m unittest discover -s tests/firmware -p "test_legacy_firmware_validators.py" -v
+
   # ── Job 2: Full validate-premerge (build + conditional compose) ────────
   validate-baseline:
     name: Validate Pre-merge Baseline
