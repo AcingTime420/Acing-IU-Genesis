@@ -195,11 +195,16 @@ def test_exact_decimal_profile_preserves_array_order_and_material_numeric_change
     assert payload_digest(original.replace(b"[1, 2]", b"[1.00000000000000000001, 2]")) != payload_digest(original)
 
 
-@pytest.mark.parametrize("message", [
+@pytest.mark.parametrize("parameters", [
     b'{"a": 1, "a": 2}', b'{"a": NaN}', b'{"a": 1e999999}', b'{"a": "\\ud800"}',
-    b'{"a": ' + b'[' * 30 + b'0' + b']' * 30 + b'}', b' ' * 65537,
+    b'{"a": ' + b'[' * 30 + b'0' + b']' * 30 + b'}', b'{"a":"' + b' ' * 65537 + b'"}',
 ], ids=["duplicate-key", "nan", "exponent-limit", "surrogate", "depth-limit", "byte-limit"])
-def test_ambiguous_or_excessive_json_denied_before_policy(scenario, message):
+def test_ambiguous_or_excessive_json_denied_before_policy(scenario, parameters):
+    valid = dict(scenario.action, materialParameters={})
+    message = wire(valid).replace(b'"materialParameters": {}', b'"materialParameters": ' + parameters)
+    assert message != wire(valid)
+    with pytest.raises(InvalidRequest):
+        payload_digest(message)
     result = scenario.gateway.execute(message, wire(scenario.grant), credential=AGENT, idempotency_key="k1")
     assert result.reason == "INVALID_REQUEST"
     assert scenario.policy.operations == []
@@ -242,7 +247,7 @@ def test_non_self_approval_requires_authenticated_human(scenario):
 
 
 @pytest.mark.parametrize("field", ["action", "resource", "target"])
-def test_signed_digest_does_not_authorize_out_of_scope_operation(scenario, field):
+def test_matching_digest_does_not_authorize_out_of_scope_operation(scenario, field):
     scenario.action[field] = "outside-scope"
     scenario.grant = approval(scenario.action)
     assert scenario.approve().reason == "OUTSIDE_SCOPE"
