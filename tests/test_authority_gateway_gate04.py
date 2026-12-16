@@ -188,6 +188,15 @@ def test_TC_DRF_02_object_order_and_device_metadata_are_nonmaterial(scenario):
     assert b"deviceContext" not in scenario.dispatched[0].authorized_payload
 
 
+def test_TC_DRF_03_scope_and_material_object_key_order_is_nonmaterial(scenario):
+    assert scenario.approve().status == "APPROVED"
+    reordered = copy.deepcopy(scenario.action)
+    reordered["materialParameters"] = dict(reversed(list(reordered["materialParameters"].items())))
+    reordered["scope"] = dict(reversed(list(reordered["scope"].items())))
+    assert payload_digest(wire(reordered)) == scenario.grant["payloadDigest"]
+    assert scenario.execute(action=reordered).status == "COMPLETED"
+
+
 def test_exact_decimal_profile_preserves_array_order_and_material_numeric_changes(scenario):
     original = wire(scenario.action)
     assert payload_digest(original.replace(b"[1, 2]", b"[1.00, 2e0]")) == payload_digest(original)
@@ -232,6 +241,20 @@ def test_closed_scope_requires_single_use(scenario):
     scenario.grant["scope"]["maxInvocations"] = 2
     assert scenario.approve().reason == "INVALID_REQUEST"
     assert scenario.policy.operations == []
+
+
+def test_TC_AUTH_02_correlation_mismatch_is_denied_and_audited(scenario):
+    scenario.grant["correlationId"] = "different-correlation"
+    assert scenario.approve().reason == "CORRELATION_MISMATCH"
+    assert scenario.execute().reason == "CORRELATION_MISMATCH"
+    assert scenario.dispatched == []
+    assert scenario.policy.operations == []
+    events = scenario.db.audit_entries()
+    assert len(events) == 2
+    assert all(event["correlationId"] and event["grantId"] for event in events)
+    assert len({event["correlationId"] for event in events}) == 1
+    assert len({event["grantId"] for event in events}) == 1
+    assert all(event["outcome"] == "DENIED" for event in events)
 
 
 def test_non_self_approval_requires_authenticated_human(scenario):
@@ -321,7 +344,8 @@ def test_TC_REV_01_revoke_approved_grant_with_current_authority(scenario):
     assert scenario.revoke(credential=HUMAN).reason == "POLICY_DENIED"
     scenario.policy.version = "policy-v2"
     revoked = scenario.revoke()
-    assert revoked.accepted and revoked.prior_lifecycle == "APPROVED"
+    assert revoked.accepted
+    assert revoked.prior_lifecycle == "APPROVED"
     scenario.policy.version = "policy-v1"
     assert scenario.execute().reason == "GRANT_REVOKED"
     assert scenario.revoke().reason == "ALREADY_REVOKED"
@@ -420,5 +444,7 @@ def test_replaced_audit_key_denies(scenario):
 def test_invalid_timestamp_encoding_and_malformed_offsets(scenario):
     scenario.grant["expiresAt"] = "2026-01-01T01:00:00-00:99"
     assert scenario.approve().reason == "INVALID_REQUEST"
+    malformed_action = dict(scenario.action, scope=None)
+    malformed_payload = wire(malformed_action)
     with pytest.raises(InvalidRequest):
-        payload_digest(wire(dict(scenario.action, scope=None)))
+        payload_digest(malformed_payload)

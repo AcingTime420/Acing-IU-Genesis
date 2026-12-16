@@ -147,8 +147,10 @@ class AuthorityLedger:
 
     def initialize(self) -> None:
         """Create or verify the protected ledger before taking traffic."""
-        with self._connect(write=True, initialize=True):
-            pass
+        with self._connect(write=True, initialize=True) as connection:
+            integrity = connection.execute("PRAGMA quick_check(1)").fetchone()
+            if integrity is None or integrity[0] != "ok":
+                raise RuntimeError("authority ledger integrity check failed")
 
     def _event(
         self,

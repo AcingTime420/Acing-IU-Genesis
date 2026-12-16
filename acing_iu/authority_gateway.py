@@ -5,7 +5,7 @@ from __future__ import annotations
 import hashlib
 import hmac
 from collections.abc import Callable
-from dataclasses import dataclass, field, replace
+from dataclasses import dataclass, field
 from enum import Enum
 from typing import Protocol
 
@@ -65,6 +65,25 @@ class ExecutionStopped(RuntimeError):
 
 class _Denied(ValueError):
     pass
+
+
+@dataclass(frozen=True)
+class _ExecutionContext:
+    """Private, non-repr state for one successfully claimed execution."""
+
+    approval: Approval = field(repr=False)
+    proposal: BoundAction = field(repr=False)
+    principal: Principal = field(repr=False)
+    binding: GrantBinding = field(repr=False)
+    token: str = field(repr=False)
+
+
+_SAFE_EXECUTION_FAILURE_REASONS = frozenset({
+    "AUTHORITY_UNAVAILABLE", "PAYLOAD_MISMATCH", "AGENT_MISMATCH",
+    "AUTHENTICATION_REQUIRED", "POLICY_DENIED", "STALE_POLICY",
+    "OUTSIDE_WINDOW", "EXECUTION_INACTIVE",
+})
+
 
 
 def _match(proposal: BoundAction, approval: Approval) -> None:
@@ -154,9 +173,14 @@ class AuthorityGateway:
         except Exception:
             return self._deny(binding, actor, "AUTHORITY_UNAVAILABLE")
 
-    def execute(
-        self, proposal_json: bytes, grant_json: bytes, *, idempotency_key: str, credential: object,
-    ) -> Outcome:
+    def _prepare_execution(
+        self,
+        proposal_json: bytes,
+        grant_json: bytes,
+        *,
+        idempotency_key: str,
+        credential: object,
+    ) -> _ExecutionContext | Outcome:
         binding = None
         actor = None
         try:
@@ -174,6 +198,7 @@ class AuthorityGateway:
             reason, token = self._ledger.claim(binding, actor, idempotency_key)
             if token is None:
                 return Outcome("DENIED", reason)
+            return _ExecutionContext(approval, proposal, principal, binding, token)
         except InvalidRequest:
             return self._deny(binding, actor, "INVALID_REQUEST")
         except _Denied as exc:
@@ -181,58 +206,112 @@ class AuthorityGateway:
         except Exception:
             return self._deny(binding, actor, "AUTHORITY_UNAVAILABLE")
 
-        def checkpoint() -> None:
-            try:
-                if not hmac.compare_digest(
-                    hashlib.sha256(proposal.canonical_payload).hexdigest(), approval.payload_digest,
-                ):
-                    raise _Denied("PAYLOAD_MISMATCH")
-                current = self._principal(credential, ActorKind.AGENT)
-                if current != principal:
-                    raise _Denied("AGENT_MISMATCH")
-                self._policy(current, Operation.EXECUTE, proposal)
-                denied = self._ledger.checkpoint(binding, token)
-                if denied:
-                    raise _Denied(denied)
-            except _Denied as exc:
-                raise ExecutionStopped(str(exc)) from None
-            except Exception:
-                raise ExecutionStopped("AUTHORITY_UNAVAILABLE") from None
-
-        def finish(lifecycle: str, status: str, reason: str, *, dispatched: bool) -> Outcome:
-            try:
-                self._ledger.finish(binding, actor, token, lifecycle, status, reason)
-            except Exception:
-                return Outcome("OUTCOME_UNKNOWN" if dispatched else "DENIED", "AUTHORITY_UNAVAILABLE")
-            return Outcome(status, reason)
-
-        dispatch = Dispatch(proposal.canonical_payload, binding.grant, checkpoint)
+    def _execution_checkpoint(self, context: _ExecutionContext, credential: object) -> None:
         try:
-            checkpoint()
+            if not hmac.compare_digest(
+                hashlib.sha256(context.proposal.canonical_payload).hexdigest(),
+                context.approval.payload_digest,
+            ):
+                raise _Denied("PAYLOAD_MISMATCH")
+            current = self._principal(credential, ActorKind.AGENT)
+            if current != context.principal:
+                raise _Denied("AGENT_MISMATCH")
+            self._policy(current, Operation.EXECUTE, context.proposal)
+            denied = self._ledger.checkpoint(context.binding, context.token)
+            if denied:
+                raise _Denied(denied)
+        except _Denied as exc:
+            raise ExecutionStopped(str(exc)) from None
+        except Exception:
+            raise ExecutionStopped("AUTHORITY_UNAVAILABLE") from None
+
+    def _finish_execution(
+        self,
+        context: _ExecutionContext,
+        lifecycle: str,
+        status: str,
+        reason: str,
+        *,
+        dispatched: bool,
+    ) -> Outcome:
+        try:
+            self._ledger.finish(
+                context.binding, context.principal.id, context.token,
+                lifecycle, status, reason,
+            )
+        except Exception:
+            return Outcome(
+                "OUTCOME_UNKNOWN" if dispatched else "DENIED",
+                "AUTHORITY_UNAVAILABLE",
+            )
+        return Outcome(status, reason)
+
+    def _handle_downstream_stop(
+        self,
+        context: _ExecutionContext,
+        exc: ExecutionStopped,
+    ) -> Outcome:
+        try:
+            cancelled = self._ledger.checkpoint(
+                context.binding, context.token,
+            ) == "GRANT_REVOKED"
+        except Exception:
+            cancelled = False
+        if cancelled:
+            return self._finish_execution(
+                context, "REVOKED", "REVOKED", "DOWNSTREAM_STOPPED",
+                dispatched=True,
+            )
+        reason = str(exc)
+        if reason not in _SAFE_EXECUTION_FAILURE_REASONS:
+            reason = "DOWNSTREAM_ERROR"
+        return self._finish_execution(
+            context, "FAILED", "OUTCOME_UNKNOWN", reason, dispatched=True,
+        )
+
+    def execute(
+        self,
+        proposal_json: bytes,
+        grant_json: bytes,
+        *,
+        idempotency_key: str,
+        credential: object,
+    ) -> Outcome:
+        context = self._prepare_execution(
+            proposal_json, grant_json,
+            idempotency_key=idempotency_key,
+            credential=credential,
+        )
+        if isinstance(context, Outcome):
+            return context
+
+        dispatch = Dispatch(
+            context.proposal.canonical_payload,
+            context.binding.grant,
+            lambda: self._execution_checkpoint(context, credential),
+        )
+        try:
+            dispatch.checkpoint()
         except ExecutionStopped as exc:
             reason = str(exc)
             lifecycle = "REVOKED" if reason == "GRANT_REVOKED" else "FAILED"
-            return finish(lifecycle, "DENIED", reason, dispatched=False)
+            return self._finish_execution(
+                context, lifecycle, "DENIED", reason, dispatched=False,
+            )
 
         try:
             self._executor(dispatch)
         except ExecutionStopped as exc:
-            # Classify cancellation from the ledger, including when an adapter raises independently.
-            try:
-                cancelled = self._ledger.checkpoint(binding, token) == "GRANT_REVOKED"
-            except Exception:
-                cancelled = False
-            if cancelled:
-                return finish("REVOKED", "REVOKED", "DOWNSTREAM_STOPPED", dispatched=True)
-            safe_reason = str(exc) if str(exc) in {
-                "AUTHORITY_UNAVAILABLE", "PAYLOAD_MISMATCH", "AGENT_MISMATCH",
-                "AUTHENTICATION_REQUIRED", "POLICY_DENIED", "STALE_POLICY", "OUTSIDE_WINDOW",
-                "EXECUTION_INACTIVE",
-            } else "DOWNSTREAM_ERROR"
-            return finish("FAILED", "OUTCOME_UNKNOWN", safe_reason, dispatched=True)
+            return self._handle_downstream_stop(context, exc)
         except Exception:
-            return finish("FAILED", "OUTCOME_UNKNOWN", "DOWNSTREAM_ERROR", dispatched=True)
-        return finish("COMPLETED", "COMPLETED", "DISPATCH_CONFIRMED", dispatched=True)
+            return self._finish_execution(
+                context, "FAILED", "OUTCOME_UNKNOWN", "DOWNSTREAM_ERROR",
+                dispatched=True,
+            )
+        return self._finish_execution(
+            context, "COMPLETED", "COMPLETED", "DISPATCH_CONFIRMED",
+            dispatched=True,
+        )
 
     def revoke(self, proposal_json: bytes, grant_json: bytes, *, credential: object) -> RevokeResult:
         binding = None
@@ -256,6 +335,10 @@ class AuthorityGateway:
             try:
                 self._cancel(binding.grant)
             except Exception:
-                return replace(result, notification="FAILED")
-            return replace(result, notification="DELIVERED")
+                return RevokeResult(
+                    result.accepted, result.reason, result.prior_lifecycle, "FAILED",
+                )
+            return RevokeResult(
+                result.accepted, result.reason, result.prior_lifecycle, "DELIVERED",
+            )
         return result
