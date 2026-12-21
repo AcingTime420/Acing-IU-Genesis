@@ -1,0 +1,64 @@
+name: Codegeist Forge development test
+
+on:
+  push:
+    branches: ["codegeist/phone-forge-test"]
+    paths: [".github/codegeist-forge-test.request"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: codegeist-forge-development-test
+  cancel-in-progress: false
+
+jobs:
+  install:
+    if: github.repository == 'AcingTime420/Acing-IU-Genesis' && github.run_attempt == 1
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    environment: codegeist-forge-test
+    defaults:
+      run:
+        shell: bash
+        working-directory: integrations/codegeist-genesis
+    steps:
+      - name: Check out the test branch
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Set up Node.js
+        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020
+        with:
+          node-version: "24.24.0"
+          package-manager-cache: false
+      - name: Check and build the app
+        run: |
+          set -euo pipefail
+          test "$(git hash-object manifest.yml)" = "3e1cfac084cf4f5a7a62967655ae855cd5b662f5"
+          npm ci --ignore-scripts --no-audit --no-fund
+          npm audit --audit-level=high
+          npm test
+          npm run build
+      - name: Prepare Forge CLI
+        run: |
+          set -euo pipefail
+          npm install --prefix "$RUNNER_TEMP/forge-cli" --no-save --ignore-scripts --no-audit --no-fund @forge/cli@16.2.0
+          "$RUNNER_TEMP/forge-cli/node_modules/.bin/forge" settings set usage-analytics false
+      - name: Register, lint, deploy and install on a demo site
+        env:
+          FORGE_EMAIL: ${{ secrets.FORGE_EMAIL }}
+          FORGE_API_TOKEN: ${{ secrets.FORGE_API_TOKEN }}
+        run: |
+          set -euo pipefail
+          if [[ -z "$FORGE_EMAIL" || -z "$FORGE_API_TOKEN" ]]; then
+            echo "::error::Configure the two environment secrets before requesting the test."
+            exit 1
+          fi
+
+          forge="$RUNNER_TEMP/forge-cli/node_modules/.bin/forge"
+          "$forge" register "Genesis Context Gate" --personal --non-interactive
+          "$forge" lint
+          "$forge" deploy --environment development --non-interactive
+          "$forge" site provision --non-interactive
+          "$forge" install --demo-site --product Jira --environment development --confirm-scopes --non-interactive
