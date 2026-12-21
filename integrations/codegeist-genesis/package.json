@@ -1,0 +1,1 @@
+{"name":"genesis-context-gate","version":"0.1.0","private":true,"type":"module","scripts":{"test":"node --test","build":"vite build"},"dependencies":{"@forge/bridge":"7.5.1"},"devDependencies":{"vite":"8.4.4"}}

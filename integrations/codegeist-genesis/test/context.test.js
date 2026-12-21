@@ -1,0 +1,12 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {assess,safeLink,readContext,validIssueId} from '../src/context.js';
+const fixture=()=>({key:'DEMO-1',fields:{summary:'Release review',status:{name:'In progress'},description:{content:[{content:[{text:'Acceptance criteria'}]}]},assignee:{accountId:'test'},issuelinks:[],subtasks:[]}});
+test('evidence present is not authorization',()=>{const a=assess(fixture(),[{object:{title:'Decision',url:'https://example.com'}}]);assert.equal(a.reviewRequired,false);assert.equal('approved' in a,false)});
+test('unresolved blocker and child require review',()=>{const f=fixture();f.fields.issuelinks=[{type:{inward:'is blocked by'},inwardIssue:{key:'DEMO-2',fields:{status:{statusCategory:{key:'new'}}}}}];f.fields.subtasks=[{key:'DEMO-3',fields:{}}];const a=assess(f,[]);assert.equal(a.reviewRequired,true);assert.match(a.checks[2].detail,/DEMO-2/);assert.match(a.checks[3].detail,/DEMO-3/)});
+test('unavailable metadata is unknown',()=>{const f=fixture();delete f.fields.issuelinks;delete f.fields.subtasks;const a=assess(f);assert.equal(a.checks[2].state,'unknown');assert.equal(a.checks[3].state,'unknown');assert.equal(a.checks[4].state,'unknown')});
+test('reject unsafe links and IDs',()=>{for(const x of ['javascript:alert(1)','http://example.com','https://a:b@example.com','invalid'])assert.equal(safeLink(x),null);assert.equal(validIssueId('../1'),false);assert.equal(validIssueId('123'),true)});
+test('denied Jira request fails closed',async()=>{await assert.rejects(readContext(async()=>({ok:false,status:403}),'123'),/403/)});
+test('remote endpoint denied does not hide issue or mark links observed',async()=>{let n=0;const a=await readContext(async()=>++n===1?{ok:true,json:async()=>fixture()}:{ok:false,status:403},'123');assert.equal(a.checks[4].state,'unknown')});
+test('invalid context does not call Jira',async()=>{let called=false;await assert.rejects(readContext(async()=>{called=true},'bad'));assert.equal(called,false)});
+test('empty description and missing owner require review',()=>{const f=fixture();f.fields.description={content:[{text:'  '}]};f.fields.assignee=null;const a=assess(f,[]);assert.equal(a.checks[0].state,'review');assert.equal(a.checks[1].state,'review')});
