@@ -91,6 +91,14 @@ def _token_hash(token: str) -> str:
     return hashlib.sha256(token.encode("ascii")).hexdigest()
 
 
+def _window_reason(issued_at: str, expires_at: str, now: str) -> str | None:
+    if now < issued_at:
+        return "GRANT_NOT_YET_VALID"
+    if now >= expires_at:
+        return "GRANT_EXPIRED"
+    return None
+
+
 class AuthorityLedger:
     """Use a dedicated database file on a restricted local filesystem."""
 
@@ -185,9 +193,10 @@ class AuthorityLedger:
     def approve(self, binding: GrantBinding, actor: str) -> str:
         with self._connect(write=True) as connection:
             now = timestamp(self.now())
-            if not binding.issued_at <= now < binding.expires_at:
-                self._event(connection, binding, actor, now, "DENIED", "OUTSIDE_WINDOW")
-                return "OUTSIDE_WINDOW"
+            window_reason = _window_reason(binding.issued_at, binding.expires_at, now)
+            if window_reason is not None:
+                self._event(connection, binding, actor, now, "DENIED", window_reason)
+                return window_reason
             inserted = connection.execute(
                 """INSERT INTO approval_grants
                        (grant_ref, correlation_ref, fingerprint, issued_at, expires_at)
@@ -217,10 +226,10 @@ class AuthorityLedger:
                 reason = "GRANT_NOT_REGISTERED"
             elif grant["revoked_at"] is not None:
                 reason = "GRANT_REVOKED"
-            elif not grant["issued_at"] <= now < grant["expires_at"]:
-                reason = "OUTSIDE_WINDOW"
+            elif (window_reason := _window_reason(grant["issued_at"], grant["expires_at"], now)) is not None:
+                reason = window_reason
             elif grant["use_count"] != 0:
-                reason = "GRANT_CONSUMED"
+                reason = "GRANT_ALREADY_CONSUMED"
             elif grant["lifecycle"] != "APPROVED":
                 reason = "GRANT_INELIGIBLE"
             elif connection.execute(
@@ -253,8 +262,9 @@ class AuthorityLedger:
                 return "EXECUTION_INACTIVE"
             if grant["revoked_at"] is not None:
                 return "GRANT_REVOKED"
-            if not grant["issued_at"] <= timestamp(self.now()) < grant["expires_at"]:
-                return "OUTSIDE_WINDOW"
+            window_reason = _window_reason(grant["issued_at"], grant["expires_at"], timestamp(self.now()))
+            if window_reason is not None:
+                return window_reason
             return None
 
     def finish(

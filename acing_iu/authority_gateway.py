@@ -79,20 +79,20 @@ class _ExecutionContext:
 
 
 _SAFE_EXECUTION_FAILURE_REASONS = frozenset({
-    "AUTHORITY_UNAVAILABLE", "PAYLOAD_MISMATCH", "AGENT_MISMATCH",
+    "AUTHORITY_UNAVAILABLE", "PAYLOAD_DIGEST_MISMATCH", "AGENT_MISMATCH",
     "AUTHENTICATION_REQUIRED", "POLICY_DENIED", "STALE_POLICY",
-    "OUTSIDE_WINDOW", "EXECUTION_INACTIVE",
+    "GRANT_NOT_YET_VALID", "GRANT_EXPIRED", "EXECUTION_INACTIVE",
 })
 
 
 
 def _match(proposal: BoundAction, approval: Approval) -> None:
     if approval.approver_id == proposal.agent_id:
-        raise _Denied("SELF_APPROVAL")
+        raise _Denied("SELF_APPROVAL_FORBIDDEN")
     if proposal.correlation_id != approval.correlation_id:
         raise _Denied("CORRELATION_MISMATCH")
     if not hmac.compare_digest(proposal.payload_digest, approval.payload_digest):
-        raise _Denied("PAYLOAD_MISMATCH")
+        raise _Denied("PAYLOAD_DIGEST_MISMATCH")
     if approval.policy_version != proposal.policy_version:
         raise _Denied("POLICY_VERSION_MISMATCH")
     scope = approval.scope
@@ -139,8 +139,11 @@ class AuthorityGateway:
             raise _Denied("STALE_POLICY")
 
     def _window(self, binding: GrantBinding) -> None:
-        if not binding.issued_at <= timestamp(self._ledger.now()) < binding.expires_at:
-            raise _Denied("OUTSIDE_WINDOW")
+        now = timestamp(self._ledger.now())
+        if now < binding.issued_at:
+            raise _Denied("GRANT_NOT_YET_VALID")
+        if now >= binding.expires_at:
+            raise _Denied("GRANT_EXPIRED")
 
     def _deny(self, binding: GrantBinding | None, actor: str | None, reason: str) -> Outcome:
         try:
@@ -212,7 +215,7 @@ class AuthorityGateway:
                 hashlib.sha256(context.proposal.canonical_payload).hexdigest(),
                 context.approval.payload_digest,
             ):
-                raise _Denied("PAYLOAD_MISMATCH")
+                raise _Denied("PAYLOAD_DIGEST_MISMATCH")
             current = self._principal(credential, ActorKind.AGENT)
             if current != context.principal:
                 raise _Denied("AGENT_MISMATCH")

@@ -117,8 +117,8 @@ def test_TC_RPL_01_replay_after_reopen_or_new_retry_key(scenario):
     assert scenario.execute().status == "COMPLETED"
     reopened = AuthorityLedger(scenario.path, TEST_AUDIT_KEY, clock=frozen_now)
     scenario.gateway = AuthorityGateway(reopened, Policy(), scenario.dispatched.append)
-    assert scenario.execute().reason == "GRANT_CONSUMED"
-    assert scenario.execute(key="other-key").reason == "GRANT_CONSUMED"
+    assert scenario.execute().reason == "GRANT_ALREADY_CONSUMED"
+    assert scenario.execute(key="other-key").reason == "GRANT_ALREADY_CONSUMED"
     assert len(scenario.dispatched) == 1
 
 
@@ -141,7 +141,7 @@ def test_TC_RPL_02_concurrent_single_use_across_worker_processes(scenario):
             worker.join(timeout=30)
             assert worker.exitcode == 0
         assert results.count(("COMPLETED", "DISPATCH_CONFIRMED", 1)) == 1
-        assert results.count(("DENIED", "GRANT_CONSUMED", 0)) == 3
+        assert results.count(("DENIED", "GRANT_ALREADY_CONSUMED", 0)) == 3
     finally:
         for worker in started:
             if worker.is_alive():
@@ -174,7 +174,7 @@ def test_TC_DRF_01_bound_field_mutation_denied(scenario, field):
     else:
         changed[field] = "changed"
     assert payload_digest(wire(changed)) != scenario.grant["payloadDigest"]
-    assert scenario.execute(action=changed).reason == "PAYLOAD_MISMATCH"
+    assert scenario.execute(action=changed).reason == "PAYLOAD_DIGEST_MISMATCH"
     assert scenario.dispatched == []
 
 
@@ -259,8 +259,8 @@ def test_TC_AUTH_02_correlation_mismatch_is_denied_and_audited(scenario):
 
 def test_non_self_approval_requires_authenticated_human(scenario):
     scenario.grant["approverId"] = AGENT.id
-    assert scenario.approve().reason == "SELF_APPROVAL"
-    assert scenario.execute().reason == "SELF_APPROVAL"
+    assert scenario.approve().reason == "SELF_APPROVAL_FORBIDDEN"
+    assert scenario.execute().reason == "SELF_APPROVAL_FORBIDDEN"
     assert scenario.policy.operations == []
     scenario.grant["approverId"] = HUMAN.id
     assert scenario.approve(credential=AGENT).reason == "AUTHENTICATION_REQUIRED"
@@ -300,7 +300,7 @@ def test_stale_policy_is_rechecked_after_claim(scenario):
     assert scenario.execute().reason == "STALE_POLICY"
     assert scenario.dispatched == []
     scenario.policy.version = "policy-v1"
-    assert scenario.execute().reason == "GRANT_CONSUMED"
+    assert scenario.execute().reason == "GRANT_ALREADY_CONSUMED"
 
 
 def test_forged_or_altered_grant_requires_authoritative_registration(scenario):
@@ -313,7 +313,7 @@ def test_forged_or_altered_grant_requires_authoritative_registration(scenario):
 
 def test_TC_EXP_01_issuance_is_inclusive(scenario):
     scenario.now = NOW - timedelta(microseconds=1)
-    assert scenario.approve().reason == "OUTSIDE_WINDOW"
+    assert scenario.approve().reason == "GRANT_NOT_YET_VALID"
     scenario.now = NOW
     assert scenario.approve().status == "APPROVED"
     assert scenario.execute().status == "COMPLETED"
@@ -323,7 +323,7 @@ def test_TC_EXP_01_issuance_is_inclusive(scenario):
 def test_TC_EXP_02_expiry_is_exclusive(scenario, delta):
     assert scenario.approve().status == "APPROVED"
     scenario.now = NOW + timedelta(minutes=1, microseconds=delta)
-    assert scenario.execute().reason == "OUTSIDE_WINDOW"
+    assert scenario.execute().reason == "GRANT_EXPIRED"
     assert scenario.dispatched == []
 
 
@@ -334,7 +334,7 @@ def test_TC_EXP_03_clock_after_policy_is_checked_before_claim(scenario):
         scenario.now = NOW + timedelta(minutes=1)
 
     scenario.policy.execute_check = advance_clock
-    assert scenario.execute().reason == "OUTSIDE_WINDOW"
+    assert scenario.execute().reason == "GRANT_EXPIRED"
     assert scenario.dispatched == []
     assert not any(event["outcome"] == "CLAIMED" for event in scenario.db.audit_entries())
 
