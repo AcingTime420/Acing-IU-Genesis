@@ -66,6 +66,20 @@ public sealed class TrustService : ITrustService
             return TelemetrySubmitResult.NotFound();
         }
 
+        // Lightweight policy gate: reject if score is below configured threshold
+        // (full ABAC engine remains target for additional MFA/time rules)
+        if (!scoreAllowed && !isPrivileged)
+        {
+            await TryWriteDenialAuditAsync(
+                "trust.telemetry.policy_denied",
+                "/api/trust/telemetry/submit",
+                callerUserId,
+                "below_min_trust_score",
+                traceId,
+                ct);
+            return TelemetrySubmitResult.NotFound();
+        }
+
         mutation.Device.Breakdown = breakdown;
         return TelemetrySubmitResult.Ok(mutation.Device);
     }
