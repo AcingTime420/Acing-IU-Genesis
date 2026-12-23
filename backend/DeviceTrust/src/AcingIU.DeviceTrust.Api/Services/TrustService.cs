@@ -19,6 +19,13 @@ public interface ITrustService
         string? traceId,
         CancellationToken ct = default);
 
+    Task<DeviceAccessResult> EnrollDeviceAsync(
+        TelemetrySubmitRequest req,
+        Guid callerUserId,
+        bool isPrivileged,
+        string? traceId,
+        CancellationToken ct = default);
+
     Task<IReadOnlyList<DeviceListItem>> ListDevicesAsync(CancellationToken ct = default);
 }
 
@@ -91,6 +98,48 @@ public sealed class TrustService : ITrustService
         record.Response.Threshold = threshold;
         record.Response.Allowed = record.Response.TrustScore >= threshold;
         return DeviceAccessResult.Ok(record.Response);
+    }
+
+    public async Task<DeviceAccessResult> EnrollDeviceAsync(
+        TelemetrySubmitRequest req,
+        Guid callerUserId,
+        bool isPrivileged,
+        string? traceId,
+        CancellationToken ct = default)
+    {
+        if (!isPrivileged)
+        {
+            await TryWriteDenialAuditAsync(
+                "trust.device.enroll_denied",
+                "/api/trust/devices/enroll",
+                callerUserId,
+                "privileged_required",
+                traceId,
+                ct);
+            return DeviceAccessResult.NotFound();
+        }
+
+        var (score, breakdown) = _engine.Compute(req);
+        var threshold = await _repo.GetTrustThresholdAsync(ct);
+        var enrolled = await _repo.TryEnrollDeviceAsync(req, score, callerUserId, ct);
+
+        if (enrolled is null)
+            return DeviceAccessResult.NotFound(); // already exists
+
+        enrolled.Threshold = threshold;
+        enrolled.Allowed = score >= threshold;
+        enrolled.Breakdown = breakdown;
+
+        await _repo.WriteAuditAsync(
+            "trust.device.enroll",
+            "INFO",
+            callerUserId.ToString("D"),
+            "/api/trust/devices/enroll",
+            new { deviceId = enrolled.DeviceId, score },
+            traceId,
+            ct);
+
+        return DeviceAccessResult.Ok(enrolled);
     }
 
     public Task<IReadOnlyList<DeviceListItem>> ListDevicesAsync(CancellationToken ct = default) =>

@@ -38,6 +38,27 @@ public sealed class TrustController : ControllerBase
         return Ok(result.Device);
     }
 
+    [HttpPost("devices/enroll")]
+    [Authorize(Roles = "Admin,Operator")]
+    [ProducesResponseType(typeof(TrustScoreResponse), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ProblemBody), StatusCodes.Status404NotFound)]
+    public async Task<IActionResult> EnrollDevice([FromBody] TelemetrySubmitRequest request, CancellationToken ct)
+    {
+        if (!ModelState.IsValid)
+            return ProblemResult(400, "Validation failed", "Invalid enrollment payload.");
+
+        if (!TryGetCallerUserId(out var callerId))
+            return ProblemResult(401, "Unauthorized", "Invalid token subject.");
+
+        var result = await _trust.EnrollDeviceAsync(
+            request, callerId, isPrivileged: true, HttpContext.TraceIdentifier, ct);
+
+        if (result.Outcome != DeviceAccessOutcome.Allowed || result.Device is null)
+            return ProblemResult(404, "Not Found", "Device already registered or enrollment rejected.");
+
+        return Ok(result.Device);
+    }
+
     [HttpGet("devices/{hwId}")]
     [Authorize]
     [ProducesResponseType(typeof(TrustScoreResponse), StatusCodes.Status200OK)]

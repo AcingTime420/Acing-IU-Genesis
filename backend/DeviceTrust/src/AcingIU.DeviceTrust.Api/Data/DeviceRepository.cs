@@ -42,6 +42,12 @@ public interface IDeviceRepository
         string? traceId,
         CancellationToken ct = default);
 
+    Task<TrustScoreResponse?> TryEnrollDeviceAsync(
+        TelemetrySubmitRequest req,
+        int score,
+        Guid enrolledBy,
+        CancellationToken ct = default);
+
     Task<DeviceOwnershipRecord?> GetByHwIdAsync(string hwId, CancellationToken ct = default);
     Task<IReadOnlyList<DeviceListItem>> ListAsync(int limit = 50, CancellationToken ct = default);
     Task WriteAuditAsync(string eventType, string severity, string actor, string? resource, object? payload, string? traceId, CancellationToken ct = default);
@@ -143,6 +149,42 @@ public sealed class DeviceRepository : IDeviceRepository
             try { await tx.RollbackAsync(ct); } catch { /* ignore */ }
             throw;
         }
+    }
+
+    public async Task<TrustScoreResponse?> TryEnrollDeviceAsync(
+        TelemetrySubmitRequest req,
+        int score,
+        Guid enrolledBy,
+        CancellationToken ct = default)
+    {
+        await using var conn = await _db.CreateOpenConnectionAsync(ct);
+        await using var cmd = new NpgsqlCommand(
+            """
+            INSERT INTO registered_devices
+                (hw_identifier, soc_model, trust_score, selinux_status, knox_warranty_fuse_blown, owner_user_id, last_seen_at, updated_at)
+            VALUES (@hw, @soc, @score, @selinux, @knox_blown, @owner, now(), now())
+            ON CONFLICT (hw_identifier) DO NOTHING
+            RETURNING id, hw_identifier, soc_model, trust_score, updated_at
+            """, conn);
+
+        cmd.Parameters.AddWithValue("hw", req.HwIdentifier);
+        cmd.Parameters.AddWithValue("soc", req.SocModel);
+        cmd.Parameters.AddWithValue("score", score);
+        cmd.Parameters.AddWithValue("selinux", req.SelinuxStatus);
+        cmd.Parameters.AddWithValue("knox_blown", !req.KnoxWarrantyFuseIntact);
+        cmd.Parameters.AddWithValue("owner", enrolledBy);
+
+        await using var reader = await cmd.ExecuteReaderAsync(ct);
+        if (!await reader.ReadAsync(ct)) return null;
+
+        return new TrustScoreResponse
+        {
+            DeviceId = reader.GetGuid(0),
+            HwIdentifier = reader.GetString(1),
+            SocModel = reader.GetString(2),
+            TrustScore = reader.GetInt32(3),
+            UpdatedAt = reader.GetFieldValue<DateTimeOffset>(4)
+        };
     }
 
     public async Task<DeviceOwnershipRecord?> GetByHwIdAsync(string hwId, CancellationToken ct = default)
