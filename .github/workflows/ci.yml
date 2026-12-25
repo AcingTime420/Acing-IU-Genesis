@@ -153,7 +153,7 @@ jobs:
       - name: Install lockfile-pinned dependencies
         run: |
           if [ -f frontend/package.json ] && [ -f frontend/package-lock.json ]; then
-            cd frontend && npm ci
+            cd frontend && npm ci --ignore-scripts --include=dev
           else
             echo "frontend/package.json and frontend/package-lock.json are required for deterministic validation"
             exit 1
