@@ -174,7 +174,7 @@ public sealed class TrustService : ITrustService
                 "WARNING",
                 callerUserId.ToString("D"),
                 resource,
-                new { reason, privileged = false },
+                new { reason, isPrivileged },
                 traceId,
                 ct);
         }

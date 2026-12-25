@@ -30,9 +30,15 @@ public sealed class DeviceTrustConcurrencyTests : IAsyncLifetime
             _connectionString = _postgres.GetConnectionString();
             await CreateSchemaAsync();
         }
-        catch
+        catch (Exception ex)
         {
-            // Docker not available in this environment — tests will skip.
+            var inCi = !string.IsNullOrEmpty(Environment.GetEnvironmentVariable("CI"))
+                       || !string.IsNullOrEmpty(Environment.GetEnvironmentVariable("GITHUB_ACTIONS"));
+            if (inCi)
+                throw new InvalidOperationException(
+                    "Docker is required for DeviceTrust concurrency tests in CI.", ex);
+
+            // Local development: allow skip when Docker is unavailable.
             _postgres = null;
             _connectionString = null;
         }
