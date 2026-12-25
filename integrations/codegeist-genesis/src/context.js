@@ -1,46 +1,229 @@
-export const validIssueId = id => typeof id === 'string' && /^[0-9]{1,20}$/.test(id);
+export const validIssueId = id => typeof id === 'string' && /^\d{1,20}$/.test(id);
+
+// Prevent an older asynchronous refresh from replacing a newer issue context.
+export function createRequestGate() {
+  let generation = 0;
+  return {
+    next: () => ++generation,
+    isCurrent: requestGeneration => requestGeneration === generation
+  };
+}
+
 const done = fields => fields?.status?.statusCategory?.key === 'done';
-function textInADF(node, depth=0) {
-  if (depth>30 || !node || typeof node!=='object') return false;
-  return (typeof node.text==='string' && !!node.text.trim()) ||
-    (Array.isArray(node.content) && node.content.some(x=>textInADF(x,depth+1)));
+
+function textInADF(node, depth = 0) {
+  if (depth > 30 || !node || typeof node !== 'object') {
+    return false;
+  }
+
+  if (typeof node.text === 'string' && node.text.trim()) {
+    return true;
+  }
+
+  if (!Array.isArray(node.content)) {
+    return false;
+  }
+
+  return node.content.some(child => textInADF(child, depth + 1));
 }
+
 export function safeLink(raw) {
-  try {const u=new URL(raw); return u.protocol==='https:' && !u.username && !u.password ? u.href : null;} catch {return null;}
-}
-export function assess(issue, remoteLinks=null) {
-  if(!issue?.fields || !issue.key) throw new Error('Issue unavailable');
-  const f=issue.fields;
-  const links=Array.isArray(f.issuelinks)?f.issuelinks:null;
-  const children=Array.isArray(f.subtasks)?f.subtasks:null;
-  const blockers=(links||[]).flatMap(l=> {
-    const inward=l.inwardIssue, outward=l.outwardIssue;
-    const related=inward||outward;
-    const relationship=inward?l.type?.inward:l.type?.outward;
-    return related && /^(is blocked by|blocked by)$/i.test(relationship||'') && !done(related.fields)
-      ? [related.key] : [];
-  });
-  const openChildren=(children||[]).filter(c=>!done(c.fields)).map(c=>c.key);
-  const docs=(remoteLinks||[]).map(l=>({title:l.object?.title||'Linked resource',url:safeLink(l.object?.url)})).filter(l=>l.url);
-  const checks=[
-    {label:'Issue description',state:textInADF(f.description)?'observed':'review',detail:textInADF(f.description)?'Description present':'Add or review scope and acceptance criteria'},
-    {label:'Accountable assignee',state:f.assignee?'observed':'review',detail:f.assignee?'Assignee exists':'Identify a responsible owner'},
-    {label:'Blocking relationships',state:links===null?'unknown':blockers.length?'review':'observed',detail:links===null?'Link field unavailable':blockers.length?blockers.join(', '):'No unresolved blockers identified by recognized link labels'},
-    {label:'Subtasks',state:children===null?'unknown':openChildren.length?'review':'observed',detail:children===null?'Subtask field unavailable':openChildren.length?openChildren.join(', '):'No unresolved subtasks visible'},
-    {label:'Linked resources',state:remoteLinks===null?'unknown':docs.length?'observed':'review',detail:remoteLinks===null?'Remote links unavailable':docs.length?docs.length+' HTTPS resource link(s) visible; contents not verified':'Link relevant decisions or evidence'}
-  ];
-  return {key:issue.key,summary:f.summary||'Untitled',status:f.status?.name||'Unknown',checks,docs,
-    reviewRequired:checks.some(c=>c.state!=='observed')};
-}
-export async function readContext(requestJira, id) {
-  if(!validIssueId(id)) throw new Error('Invalid issue context');
-  const result=await requestJira('/rest/api/3/issue/'+id+'?fields=summary,status,description,assignee,issuelinks,subtasks');
-  if(!result.ok) throw new Error('Issue could not be read ('+result.status+')');
-  const issue=await result.json();
-  let links=null;
   try {
-    const response=await requestJira('/rest/api/3/issue/'+id+'/remotelink');
-    if(response.ok){const payload=await response.json(); if(Array.isArray(payload)) links=payload;}
-  } catch { /* Unknown is not success. */ }
-  return assess(issue,links);
+    const url = new URL(raw);
+    if (url.protocol !== 'https:' || url.username || url.password) {
+      return null;
+    }
+    return url.href;
+  } catch {
+    return null;
+  }
+}
+
+function getUnresolvedBlockers(links) {
+  const blockers = [];
+
+  for (const link of links || []) {
+    const inwardIssue = link.inwardIssue;
+    const outwardIssue = link.outwardIssue;
+    const relatedIssue = inwardIssue || outwardIssue;
+    const relationship = inwardIssue
+      ? link.type?.outward
+      : link.type?.inward;
+
+    if (!relatedIssue || !/^(is blocked by|blocked by)$/i.test(relationship || '')) {
+      continue;
+    }
+
+    if (!done(relatedIssue.fields) && relatedIssue.key) {
+      blockers.push(relatedIssue.key);
+    }
+  }
+
+  return blockers;
+}
+
+function getOpenChildKeys(children) {
+  const openChildren = [];
+
+  for (const child of children || []) {
+    if (!done(child.fields) && child.key) {
+      openChildren.push(child.key);
+    }
+  }
+
+  return openChildren;
+}
+
+function getSafeDocuments(remoteLinks) {
+  const documents = [];
+
+  for (const link of remoteLinks || []) {
+    const url = safeLink(link.object?.url);
+    if (url) {
+      documents.push({
+        title: link.object?.title || 'Linked resource',
+        url
+      });
+    }
+  }
+
+  return documents;
+}
+
+function descriptionCheck(description) {
+  const present = textInADF(description);
+  if (present) {
+    return { label: 'Issue description', state: 'observed', detail: 'Description present' };
+  }
+  return {
+    label: 'Issue description',
+    state: 'review',
+    detail: 'Add or review scope and acceptance criteria'
+  };
+}
+
+function assigneeCheck(assignee) {
+  if (assignee) {
+    return { label: 'Accountable assignee', state: 'observed', detail: 'Assignee exists' };
+  }
+  return {
+    label: 'Accountable assignee',
+    state: 'review',
+    detail: 'Identify a responsible owner'
+  };
+}
+
+function blockerCheck(links, blockers) {
+  if (links === null) {
+    return {
+      label: 'Blocking relationships',
+      state: 'unknown',
+      detail: 'Link field unavailable'
+    };
+  }
+  if (blockers.length > 0) {
+    return {
+      label: 'Blocking relationships',
+      state: 'review',
+      detail: blockers.join(', ')
+    };
+  }
+  return {
+    label: 'Blocking relationships',
+    state: 'observed',
+    detail: 'No unresolved blockers identified by recognized link labels'
+  };
+}
+
+function subtaskCheck(children, openChildren) {
+  if (children === null) {
+    return { label: 'Subtasks', state: 'unknown', detail: 'Subtask field unavailable' };
+  }
+  if (openChildren.length > 0) {
+    return { label: 'Subtasks', state: 'review', detail: openChildren.join(', ') };
+  }
+  return { label: 'Subtasks', state: 'observed', detail: 'No unresolved subtasks visible' };
+}
+
+function linkedResourceCheck(remoteLinks, documents) {
+  if (remoteLinks === null) {
+    return {
+      label: 'Linked resources',
+      state: 'unknown',
+      detail: 'Remote links unavailable'
+    };
+  }
+  if (documents.length > 0) {
+    return {
+      label: 'Linked resources',
+      state: 'observed',
+      detail: documents.length + ' HTTPS resource link(s) visible; contents not verified'
+    };
+  }
+  return {
+    label: 'Linked resources',
+    state: 'review',
+    detail: 'Link relevant decisions or evidence'
+  };
+}
+
+export function assess(issue, remoteLinks = null) {
+  if (!issue?.fields || !issue.key) {
+    throw new Error('Issue unavailable');
+  }
+
+  const fields = issue.fields;
+  const links = Array.isArray(fields.issuelinks) ? fields.issuelinks : null;
+  const children = Array.isArray(fields.subtasks) ? fields.subtasks : null;
+  const blockers = getUnresolvedBlockers(links);
+  const openChildren = getOpenChildKeys(children);
+  const documents = getSafeDocuments(remoteLinks);
+
+  const checks = [
+    descriptionCheck(fields.description),
+    assigneeCheck(fields.assignee),
+    blockerCheck(links, blockers),
+    subtaskCheck(children, openChildren),
+    linkedResourceCheck(remoteLinks, documents)
+  ];
+
+  return {
+    key: issue.key,
+    summary: fields.summary || 'Untitled',
+    status: fields.status?.name || 'Unknown',
+    checks,
+    docs: documents,
+    reviewRequired: checks.some(check => check.state !== 'observed')
+  };
+}
+
+export async function readContext(requestJira, id) {
+  if (!validIssueId(id)) {
+    throw new Error('Invalid issue context');
+  }
+
+  const result = await requestJira(
+    '/rest/api/3/issue/' + id + '?fields=summary,status,description,assignee,issuelinks,subtasks'
+  );
+
+  if (!result.ok) {
+    throw new Error('Issue could not be read (' + result.status + ')');
+  }
+
+  const issue = await result.json();
+  let links = null;
+
+  try {
+    const response = await requestJira('/rest/api/3/issue/' + id + '/remotelink');
+    if (response.ok) {
+      const payload = await response.json();
+      if (Array.isArray(payload)) {
+        links = payload;
+      }
+    }
+  } catch {
+    // Unknown is not success.
+  }
+
+  return assess(issue, links);
 }
