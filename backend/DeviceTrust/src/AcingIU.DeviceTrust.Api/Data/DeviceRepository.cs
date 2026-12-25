@@ -27,8 +27,28 @@ public sealed class DbConnectionFactory : IDbConnectionFactory
 
 public interface IDeviceRepository
 {
-    Task<TrustScoreResponse> UpsertTelemetryAsync(TelemetrySubmitRequest req, int score, Guid? ownerUserId, CancellationToken ct = default);
-    Task<TrustScoreResponse?> GetByHwIdAsync(string hwId, CancellationToken ct = default);
+    /// <summary>
+    /// Atomically update telemetry only when the caller is owner or privileged.
+    /// Does not INSERT. Unknown or unauthorized devices return Rejected.
+    /// Mutation and success audit are one transaction.
+    /// </summary>
+    Task<TelemetryMutationResult> TryAuthorizedTelemetryUpdateWithAuditAsync(
+        TelemetrySubmitRequest req,
+        int score,
+        Guid callerUserId,
+        bool isPrivileged,
+        int threshold,
+        bool scoreAllowed,
+        string? traceId,
+        CancellationToken ct = default);
+
+    Task<TrustScoreResponse?> TryEnrollDeviceAsync(
+        TelemetrySubmitRequest req,
+        int score,
+        Guid enrolledBy,
+        CancellationToken ct = default);
+
+    Task<DeviceOwnershipRecord?> GetByHwIdAsync(string hwId, CancellationToken ct = default);
     Task<IReadOnlyList<DeviceListItem>> ListAsync(int limit = 50, CancellationToken ct = default);
     Task WriteAuditAsync(string eventType, string severity, string actor, string? resource, object? payload, string? traceId, CancellationToken ct = default);
     Task<int> GetTrustThresholdAsync(CancellationToken ct = default);
@@ -39,20 +59,111 @@ public sealed class DeviceRepository : IDeviceRepository
     private readonly IDbConnectionFactory _db;
     public DeviceRepository(IDbConnectionFactory db) => _db = db;
 
-    public async Task<TrustScoreResponse> UpsertTelemetryAsync(TelemetrySubmitRequest req, int score, Guid? ownerUserId, CancellationToken ct = default)
+    public async Task<TelemetryMutationResult> TryAuthorizedTelemetryUpdateWithAuditAsync(
+        TelemetrySubmitRequest req,
+        int score,
+        Guid callerUserId,
+        bool isPrivileged,
+        int threshold,
+        bool scoreAllowed,
+        string? traceId,
+        CancellationToken ct = default)
+    {
+        await using var conn = await _db.CreateOpenConnectionAsync(ct);
+        await using var tx = await conn.BeginTransactionAsync(ct);
+
+        try
+        {
+            await using var cmd = new NpgsqlCommand(
+                """
+                UPDATE registered_devices SET
+                    soc_model = @soc,
+                    trust_score = @score,
+                    selinux_status = @selinux,
+                    knox_warranty_fuse_blown = @knox_blown,
+                    last_seen_at = now(),
+                    updated_at = now()
+                WHERE hw_identifier = @hw
+                  AND (
+                        @privileged
+                        OR (owner_user_id IS NOT NULL AND owner_user_id = @caller)
+                      )
+                RETURNING id, hw_identifier, soc_model, trust_score, updated_at
+                """, conn, (NpgsqlTransaction)tx);
+
+            cmd.Parameters.AddWithValue("hw", req.HwIdentifier);
+            cmd.Parameters.AddWithValue("soc", req.SocModel);
+            cmd.Parameters.AddWithValue("score", score);
+            cmd.Parameters.AddWithValue("selinux", req.SelinuxStatus);
+            cmd.Parameters.AddWithValue("knox_blown", !req.KnoxWarrantyFuseIntact);
+            cmd.Parameters.AddWithValue("caller", callerUserId);
+            cmd.Parameters.AddWithValue("privileged", isPrivileged);
+
+            await using var reader = await cmd.ExecuteReaderAsync(ct);
+            if (!await reader.ReadAsync(ct))
+            {
+                await reader.DisposeAsync();
+                await tx.RollbackAsync(ct);
+                return TelemetryMutationResult.Rejected();
+            }
+
+            var device = new TrustScoreResponse
+            {
+                DeviceId = reader.GetGuid(0),
+                HwIdentifier = reader.GetString(1),
+                SocModel = reader.GetString(2),
+                TrustScore = reader.GetInt32(3),
+                UpdatedAt = reader.GetFieldValue<DateTimeOffset>(4),
+                Threshold = threshold,
+                Allowed = scoreAllowed
+            };
+            await reader.DisposeAsync();
+
+            await using var auditCmd = new NpgsqlCommand(
+                """
+                INSERT INTO security_audit_logs (event_type, severity, actor, resource_accessed, payload, trace_id)
+                VALUES (@type, @sev, @actor, @resource, @payload::jsonb, @trace)
+                """, conn, (NpgsqlTransaction)tx);
+
+            var payloadJson = System.Text.Json.JsonSerializer.Serialize(new
+            {
+                deviceId = device.DeviceId,
+                score,
+                threshold,
+                allowed = scoreAllowed
+            });
+
+            auditCmd.Parameters.AddWithValue("type", "trust.telemetry.submit");
+            auditCmd.Parameters.AddWithValue("sev", scoreAllowed ? "INFO" : "WARNING");
+            auditCmd.Parameters.AddWithValue("actor", callerUserId.ToString("D"));
+            auditCmd.Parameters.AddWithValue("resource", "/api/trust/telemetry/submit");
+            auditCmd.Parameters.AddWithValue("payload", payloadJson);
+            auditCmd.Parameters.AddWithValue("trace", (object?)traceId ?? DBNull.Value);
+            await auditCmd.ExecuteNonQueryAsync(ct);
+
+            await tx.CommitAsync(ct);
+            return TelemetryMutationResult.Updated(device);
+        }
+        catch
+        {
+            try { await tx.RollbackAsync(ct); } catch { /* ignore */ }
+            throw;
+        }
+    }
+
+    public async Task<TrustScoreResponse?> TryEnrollDeviceAsync(
+        TelemetrySubmitRequest req,
+        int score,
+        Guid enrolledBy,
+        CancellationToken ct = default)
     {
         await using var conn = await _db.CreateOpenConnectionAsync(ct);
         await using var cmd = new NpgsqlCommand(
             """
-            INSERT INTO registered_devices (hw_identifier, soc_model, trust_score, selinux_status, knox_warranty_fuse_blown, owner_user_id, last_seen_at, updated_at)
+            INSERT INTO registered_devices
+                (hw_identifier, soc_model, trust_score, selinux_status, knox_warranty_fuse_blown, owner_user_id, last_seen_at, updated_at)
             VALUES (@hw, @soc, @score, @selinux, @knox_blown, @owner, now(), now())
-            ON CONFLICT (hw_identifier) DO UPDATE SET
-                soc_model = EXCLUDED.soc_model,
-                trust_score = EXCLUDED.trust_score,
-                selinux_status = EXCLUDED.selinux_status,
-                knox_warranty_fuse_blown = EXCLUDED.knox_warranty_fuse_blown,
-                last_seen_at = now(),
-                updated_at = now()
+            ON CONFLICT (hw_identifier) DO NOTHING
             RETURNING id, hw_identifier, soc_model, trust_score, updated_at
             """, conn);
 
@@ -61,30 +172,7 @@ public sealed class DeviceRepository : IDeviceRepository
         cmd.Parameters.AddWithValue("score", score);
         cmd.Parameters.AddWithValue("selinux", req.SelinuxStatus);
         cmd.Parameters.AddWithValue("knox_blown", !req.KnoxWarrantyFuseIntact);
-        cmd.Parameters.AddWithValue("owner", (object?)ownerUserId ?? DBNull.Value);
-
-        await using var reader = await cmd.ExecuteReaderAsync(ct);
-        await reader.ReadAsync(ct);
-
-        return new TrustScoreResponse
-        {
-            DeviceId = reader.GetGuid(0),
-            HwIdentifier = reader.GetString(1),
-            SocModel = reader.GetString(2),
-            TrustScore = reader.GetInt32(3),
-            UpdatedAt = reader.GetFieldValue<DateTimeOffset>(4)
-        };
-    }
-
-    public async Task<TrustScoreResponse?> GetByHwIdAsync(string hwId, CancellationToken ct = default)
-    {
-        await using var conn = await _db.CreateOpenConnectionAsync(ct);
-        await using var cmd = new NpgsqlCommand(
-            """
-            SELECT id, hw_identifier, soc_model, trust_score, updated_at
-            FROM registered_devices WHERE hw_identifier = @hw
-            """, conn);
-        cmd.Parameters.AddWithValue("hw", hwId);
+        cmd.Parameters.AddWithValue("owner", enrolledBy);
 
         await using var reader = await cmd.ExecuteReaderAsync(ct);
         if (!await reader.ReadAsync(ct)) return null;
@@ -96,6 +184,33 @@ public sealed class DeviceRepository : IDeviceRepository
             SocModel = reader.GetString(2),
             TrustScore = reader.GetInt32(3),
             UpdatedAt = reader.GetFieldValue<DateTimeOffset>(4)
+        };
+    }
+
+    public async Task<DeviceOwnershipRecord?> GetByHwIdAsync(string hwId, CancellationToken ct = default)
+    {
+        await using var conn = await _db.CreateOpenConnectionAsync(ct);
+        await using var cmd = new NpgsqlCommand(
+            """
+            SELECT id, hw_identifier, soc_model, trust_score, updated_at, owner_user_id
+            FROM registered_devices WHERE hw_identifier = @hw
+            """, conn);
+        cmd.Parameters.AddWithValue("hw", hwId);
+
+        await using var reader = await cmd.ExecuteReaderAsync(ct);
+        if (!await reader.ReadAsync(ct)) return null;
+
+        return new DeviceOwnershipRecord
+        {
+            Response = new TrustScoreResponse
+            {
+                DeviceId = reader.GetGuid(0),
+                HwIdentifier = reader.GetString(1),
+                SocModel = reader.GetString(2),
+                TrustScore = reader.GetInt32(3),
+                UpdatedAt = reader.GetFieldValue<DateTimeOffset>(4)
+            },
+            OwnerUserId = reader.IsDBNull(5) ? null : reader.GetGuid(5)
         };
     }
 

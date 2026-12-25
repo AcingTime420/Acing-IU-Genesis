@@ -51,6 +51,38 @@ paths:
           $ref: '#/components/responses/Problem'
         '403':
           $ref: '#/components/responses/Problem'
+        '404':
+          description: Device not enrolled or caller not authorized (anti-enumeration)
+          $ref: '#/components/responses/Problem'
+
+  /api/trust/devices/enroll:
+    post:
+      summary: Enroll a device (privileged only)
+      operationId: enrollDevice
+      tags: [Trust]
+      security: [{bearerAuth: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TelemetrySubmission'
+      responses:
+        '200':
+          description: Device enrolled
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TrustEvaluationResponse'
+        '400':
+          $ref: '#/components/responses/Problem'
+        '401':
+          $ref: '#/components/responses/Problem'
+        '403':
+          $ref: '#/components/responses/Problem'
+        '404':
+          description: Already registered or rejected
+          $ref: '#/components/responses/Problem'
 
   /api/trust/devices/{hwId}:
     get:

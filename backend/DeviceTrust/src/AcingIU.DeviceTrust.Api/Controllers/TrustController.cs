@@ -15,40 +15,71 @@ public sealed class TrustController : ControllerBase
 
     public TrustController(ITrustService trust) => _trust = trust;
 
-    /// <summary>Submit device telemetry and receive computed trust score.</summary>
     [HttpPost("telemetry/submit")]
     [Authorize]
     [ProducesResponseType(typeof(TrustScoreResponse), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ProblemBody), StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(typeof(ProblemBody), StatusCodes.Status404NotFound)]
     public async Task<IActionResult> SubmitTelemetry([FromBody] TelemetrySubmitRequest request, CancellationToken ct)
     {
         if (!ModelState.IsValid)
             return ProblemResult(400, "Validation failed", "Invalid telemetry payload.");
 
-        Guid? owner = null;
-        var sub = User.FindFirstValue(ClaimTypes.NameIdentifier) ?? User.FindFirstValue("sub");
-        if (Guid.TryParse(sub, out var uid)) owner = uid;
+        if (!TryGetCallerUserId(out var callerId))
+            return ProblemResult(401, "Unauthorized", "Invalid token subject.");
 
-        var result = await _trust.SubmitTelemetryAsync(request, owner, HttpContext.TraceIdentifier, ct);
-        return Ok(result);
+        var isPrivileged = User.IsInRole("Admin") || User.IsInRole("Operator");
+        var result = await _trust.SubmitTelemetryAsync(
+            request, callerId, isPrivileged, HttpContext.TraceIdentifier, ct);
+
+        if (result.Outcome != DeviceAccessOutcome.Allowed || result.Device is null)
+            return ProblemResult(404, "Not Found", "Device not registered.");
+
+        return Ok(result.Device);
     }
 
-    /// <summary>Get trust score for a hardware identifier.</summary>
+    [HttpPost("devices/enroll")]
+    [Authorize(Roles = "Admin,Operator")]
+    [ProducesResponseType(typeof(TrustScoreResponse), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ProblemBody), StatusCodes.Status404NotFound)]
+    public async Task<IActionResult> EnrollDevice([FromBody] TelemetrySubmitRequest request, CancellationToken ct)
+    {
+        if (!ModelState.IsValid)
+            return ProblemResult(400, "Validation failed", "Invalid enrollment payload.");
+
+        if (!TryGetCallerUserId(out var callerId))
+            return ProblemResult(401, "Unauthorized", "Invalid token subject.");
+
+        var result = await _trust.EnrollDeviceAsync(
+            request, callerId, isPrivileged: true, HttpContext.TraceIdentifier, ct);
+
+        if (result.Outcome != DeviceAccessOutcome.Allowed || result.Device is null)
+            return ProblemResult(404, "Not Found", "Device already registered or enrollment rejected.");
+
+        return Ok(result.Device);
+    }
+
     [HttpGet("devices/{hwId}")]
     [Authorize]
     [ProducesResponseType(typeof(TrustScoreResponse), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ProblemBody), StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(typeof(ProblemBody), StatusCodes.Status404NotFound)]
     public async Task<IActionResult> GetDevice(string hwId, CancellationToken ct)
     {
-        var device = await _trust.GetDeviceAsync(hwId, ct);
-        if (device is null)
+        if (!TryGetCallerUserId(out var callerId))
+            return ProblemResult(401, "Unauthorized", "Invalid token subject.");
+
+        var isPrivileged = User.IsInRole("Admin") || User.IsInRole("Operator");
+
+        var access = await _trust.GetDeviceForCallerAsync(
+            hwId, callerId, isPrivileged, HttpContext.TraceIdentifier, ct);
+
+        if (access.Outcome != DeviceAccessOutcome.Allowed || access.Device is null)
             return ProblemResult(404, "Not Found", "Device not registered.");
 
-        var threshold = TrustScoreEngine.DefaultThreshold;
-        device.Threshold = threshold;
-        device.Allowed = device.TrustScore >= threshold;
-        return Ok(device);
+        return Ok(access.Device);
     }
 
-    /// <summary>List recently seen devices.</summary>
     [HttpGet("devices")]
     [Authorize(Roles = "Admin,Operator")]
     [ProducesResponseType(typeof(IReadOnlyList<DeviceListItem>), StatusCodes.Status200OK)]
@@ -56,6 +87,13 @@ public sealed class TrustController : ControllerBase
     {
         var list = await _trust.ListDevicesAsync(ct);
         return Ok(list);
+    }
+
+    private bool TryGetCallerUserId(out Guid userId)
+    {
+        userId = default;
+        var sub = User.FindFirstValue(ClaimTypes.NameIdentifier) ?? User.FindFirstValue("sub");
+        return Guid.TryParse(sub, out userId);
     }
 
     private ObjectResult ProblemResult(int status, string title, string detail) =>

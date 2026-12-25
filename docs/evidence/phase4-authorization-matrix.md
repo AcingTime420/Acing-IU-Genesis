@@ -53,8 +53,8 @@ Legend: **Allow** = authorized success path · **Deny** = must return 401/403 (o
 
 | Operation | Method | Anon | User | Operator | Admin | Enforcement today | Notes |
 |---|---|---|---|---|---|---|---|
-| Submit telemetry | POST | Deny | Allow (own hw) | Allow | Allow | `[Authorize]`; passes `owner` from `sub` into upsert | Ownership on write path |
-| Get device by hwId | GET | Deny | Allow **only if owner** (policy) | Allow | Allow | `[Authorize]` only; **GetDevice does not filter by caller** | **Gap** vs #61 intent — any authenticated user who knows hwId can read score |
+| Submit telemetry | POST | Deny | Allow (own enrolled) | Allow | Allow | `[Authorize]`; atomic UPDATE WHERE owner or privileged; unknown = 404 | Fail-closed, no silent enroll |
+| Get device by hwId | GET | Deny | Allow only if owner | Allow | Allow | `[Authorize]` + ownership check; non-owner = 404 | Anti-enumeration |
 | List devices | GET | Deny | Deny | Allow | Allow | `[Authorize(Roles = "Admin,Operator")]` | Role gate present |
 
 ### 3.3 Audit (legacy surface)
@@ -95,7 +95,7 @@ Not wired as a global filter on all APIs yet — treat as **target** for high-as
 | AUTHZ-06 | Authenticated User GET `/api/auth/me` | 200 self only |
 | AUTHZ-07 | Cross-user MFA enroll (forged sub) | 401/403 |
 
-**Status:** #61 closed with remediation intent; **GetDevice ownership filter still absent in current `TrustController`** — AUTHZ-04 is the residual gap. Integration tests for AUTHZ-01–07 should be added or linked before claiming full 4.4 closure.
+**Status:** AUTHZ-04 closed. GetDevice and telemetry enforce ownership or Admin/Operator; unknown and unauthorized return identical 404. Privileged enrollment endpoint added. Concurrency tests cover races.
 
 ## 6. STRIDE linkage
 
@@ -108,13 +108,13 @@ Not wired as a global filter on all APIs yet — treat as **target** for high-as
 
 ## 7. Residual gaps (honest)
 
-1. **`GetDevice` lacks caller ownership check** — highest priority authz fix.  
-2. **Legacy AuditController** unauthenticated — ensure only durable authenticated audit path is exposed in compose.  
-3. **Automated deny-path suite** not yet committed as named integration tests.  
-4. **Policy engine** not on the global request path for all services.
+1. Policy engine not yet wired as a mandatory gate on DeviceTrust routes (target).  
+2. Legacy AuditController — confirm only durable path is exposed.  
+3. Full deny-path integration suite still recommended beyond the concurrency tests.
 
 ## 8. Review history
 
 | Version | Date | Change |
 |---|---|---|
 | 1.0 | 2026-09-13 | Initial matrix from live controllers + Zero Trust / STRIDE mapping |
+| 1.1 | 2026-12-23 | AUTHZ-04 closed; fail-closed enrollment; ownership 404; privileged enroll endpoint |
