@@ -1,67 +1,78 @@
-# GEN-CG-15 - SonarQube Finding Remediation Record
+# GEN-CG-15 / GEN-CG-16 — Codegeist Context Gate Verification Record
 
-**Status:** IMPLEMENTED UNVERIFIED
-**Repository:** AcingTime420/Acing-IU-Genesis
-**PR:** #281 - Codegeist: Genesis Context Gate Forge prototype
-**Candidate branch:** codegeist/genesis-context-gate
-**Candidate commit inspected:** 5370ffa753f5fa658670db8f749599c8bd699151
-**Base commit:** 8452ad94cb7ddeb9bc122fb5f4b403f05543ac27
+**Status:** IMPLEMENTED UNVERIFIED — automated validation in progress  
+**Repository:** AcingTime420/Acing-IU-Genesis  
+**PR:** #281 — Genesis Context Gate  
+**Branch:** codegeist/genesis-context-gate  
+**Current candidate revision:** b8bde817e6ace235e6c5a899f857928bee0d9327  
 **SonarQube Cloud project:** Acing_IU_Genesis
-**SonarQube analysis observed:** 2026-12-21
 
-## 1. Baseline evidence
+## 1. Baseline and remediation
 
-The SonarQube Cloud issue API returned 12 open or confirmed issues for PR #281:
+The initial PR analysis reported 12 findings across:
+- javascript:S6353 — concise digit class
+- javascript:S3776 — cognitive complexity
+- javascript:S3358 — nested ternaries
+- javascript:S2681 — unbraced conditionals
+- javascript:S9383 — unhandled promise
+- javascript:S7785 — async initial module load
 
-| Rule | Severity | Type | Count | Remediation |
-|---|---|---|---:|---|
-| javascript:S6353 | MINOR | CODE_SMELL | 1 | Replaced [0-9] with the concise digit class in issue ID validation |
-| javascript:S3776 | CRITICAL | CODE_SMELL | 1 | Decomposed assess into focused helper functions |
-| javascript:S3358 | MAJOR | CODE_SMELL | 6 | Replaced nested ternary expressions with explicit helper logic |
-| javascript:S2681 | MAJOR | CODE_SMELL | 2 | Expanded one-line conditional statements into braced blocks |
-| javascript:S9383 | MAJOR | BUG | 1 | Replaced unhandled load invocation with top-level await |
-| javascript:S7785 | MAJOR | CODE_SMELL | 1 | Used top-level await for initial module load |
+The remediation decomposed assessment logic, replaced nested ternaries with explicit helpers, used top-level await, and added a request-generation guard to prevent stale asynchronous refresh results from replacing newer issue context.
 
-The quality-gate API reported:
-- Overall status: ERROR
-- New bug severity: 15; threshold 9
-- New code-smell severity: 20; threshold 14
-- New vulnerabilities severity: 0; threshold 9
-- New duplicated lines density: 0.0; threshold 3
+## 2. Additional review hardening
 
-## 2. Changes implemented locally
+A Gitar review identified that blocker recognition based only on a narrow set of English labels could incorrectly imply that no blockers exist when a Jira instance uses custom link types.
 
-Files changed in this remediation pass:
-- integrations/codegeist-genesis/src/context.js
-- integrations/codegeist-genesis/src/main.js
+The candidate now:
+- Evaluates blocker direction using the current issue's side of the Jira link.
+- Recognizes a bounded set of non-blocking standard relationship labels.
+- Reports an UNKNOWN blocker state for unrecognized/custom relationship labels instead of silently treating them as clear.
+- Retains REVIEW when a recognized unresolved blocker is present.
+- Includes regression coverage for blocker direction, inverse direction, and unknown custom link types.
 
-The assess routine now delegates blocker detection, child-task assessment, linked-resource filtering, and checklist construction to focused helpers. Decision logic uses explicit branches rather than nested ternary expressions.
+The Jira integration remains read-only. Unknown is not success; no checklist state grants approval or permission.
 
-The initial module load now uses top-level await. The existing request-generation gate remains in place so stale asynchronous responses cannot overwrite newer context.
+## 3. Local verification on HomeDesktop
 
-No authorization semantics were added. The Jira integration remains read-only and its checklist does not grant approval or permission.
-
-## 3. Local verification
+Executed against the candidate workspace:
 
 | Check | Result |
 |---|---|
-| Forge integration Node tests | PASS - 11/11 |
-| Forge integration production build | PASS |
-| Forge integration npm audit | PASS - 0 vulnerabilities |
-| Frontend npm audit | PASS - 0 vulnerabilities |
-| Frontend ESLint | PASS |
-| Frontend Next.js production build | PASS |
-| Git diff whitespace check | PASS |
-| Frontend clean npm ci | PASS - npm exit 0 |
-| Post-clean-install audit | PASS - 0 vulnerabilities |
+| Forge Context Gate unit tests | PASS — 12/12 |
+| Forge Context Gate Vite production build | PASS |
+| Request-generation stale-response regression | PASS |
+| Blocker direction regression | PASS |
+| Unknown custom-link fail-closed regression | PASS |
 
-## 4. Release and evidence limitations
+The Forge package has its own lockfile and independent dependencies.
 
-- SonarQube Cloud findings were retrieved from the existing PR analysis. A new Sonar analysis of the modified working tree has NOT BEEN EXECUTED.
-- GitHub CI has not been rerun against these local modifications.
-- Independent human review remains pending.
-- No deployment or publication was performed.
+## 4. CI integration
 
-## 5. Disposition
+A dedicated `forge-context-gate` job has been added to `.github/workflows/ci.yml`. It performs:
+1. Node.js 22 setup.
+2. Lockfile-pinned `npm ci`.
+3. `npm test`.
+4. `npm run build`.
+5. `npm audit --audit-level=high`.
 
-The code changes address the exact 12 baseline Sonar findings by rule and affected logic. This is not yet a verified SonarQube quality-gate pass. Promotion remains blocked until the candidate is committed and pushed, a fresh SonarQube Cloud analysis and required CI checks pass, and independent review is completed.
+Containerization now depends on this job as well as the backend and frontend jobs. This prevents the Forge integration from remaining outside the repository's required automated validation path.
+
+**GitHub Actions for current candidate:** pending final run verification.
+
+## 5. SonarQube Cloud
+
+SonarQube Cloud published a Quality Gate Passed report on 2026-12-25 for PR #281 at candidate revision e9ce4fe39d204dcfa6c061fd0ea0c76c95ff1f75, reporting 0 new issues and 0 accepted issues.
+
+That report predates the current b8bde817e6ace235e6c5a899f857928bee0d9327 revision. A fresh analysis of the current head is required before claiming current-head Sonar verification.
+
+## 6. Independent review and release limitations
+
+- Gitar's automated review approved with suggestions; it is not an independent human security assessment.
+- One stale inline comment concerns the overlapping refresh race; the request-generation guard and regression test now address that behavior. Thread resolution remains pending.
+- Jira link-type semantics still require validation against a real authorized Jira tenant with standard and custom link types.
+- Forge lint, live installation, actual user-permission isolation, and deployment remain unverified.
+- No PR merge, public publication, or production deployment was performed.
+
+## 7. Disposition
+
+The code and CI changes are published to PR #281. The candidate remains a draft and must not be promoted until current-head CI and Sonar analysis pass, the review threads are reconciled, real Forge/Jira validation is recorded, and the required human approval is obtained.
