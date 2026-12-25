@@ -39,8 +39,24 @@ export function safeLink(raw) {
   }
 }
 
+const NON_BLOCKING_LINK_LABELS = new Set([
+  'blocks',
+  'relates to',
+  'duplicates',
+  'is duplicated by',
+  'clones',
+  'is cloned by',
+  'causes',
+  'is caused by',
+  'is parent of',
+  'is child of',
+  'is required by',
+  'requires'
+]);
+
 function getUnresolvedBlockers(links) {
   const blockers = [];
+  let hasUnknownRelationship = false;
 
   for (const link of links || []) {
     const inwardIssue = link.inwardIssue;
@@ -50,16 +66,25 @@ function getUnresolvedBlockers(links) {
       ? link.type?.outward
       : link.type?.inward;
 
-    if (!relatedIssue || !/^(is blocked by|blocked by)$/i.test(relationship || '')) {
+    if (!relatedIssue || typeof relationship !== 'string' || !relationship.trim()) {
+      hasUnknownRelationship = true;
       continue;
     }
 
-    if (!done(relatedIssue.fields) && relatedIssue.key) {
-      blockers.push(relatedIssue.key);
+    const normalizedRelationship = relationship.trim().toLowerCase();
+    if (/^(is blocked by|blocked by)$/.test(normalizedRelationship)) {
+      if (!done(relatedIssue.fields) && relatedIssue.key) {
+        blockers.push(relatedIssue.key);
+      }
+      continue;
+    }
+
+    if (!NON_BLOCKING_LINK_LABELS.has(normalizedRelationship)) {
+      hasUnknownRelationship = true;
     }
   }
 
-  return blockers;
+  return { blockers, hasUnknownRelationship };
 }
 
 function getOpenChildKeys(children) {
@@ -113,7 +138,7 @@ function assigneeCheck(assignee) {
   };
 }
 
-function blockerCheck(links, blockers) {
+function blockerCheck(links, blockerAssessment) {
   if (links === null) {
     return {
       label: 'Blocking relationships',
@@ -121,11 +146,21 @@ function blockerCheck(links, blockers) {
       detail: 'Link field unavailable'
     };
   }
-  if (blockers.length > 0) {
+  if (blockerAssessment.blockers.length > 0) {
+    const detail = blockerAssessment.blockers.join(', ');
     return {
       label: 'Blocking relationships',
       state: 'review',
-      detail: blockers.join(', ')
+      detail: blockerAssessment.hasUnknownRelationship
+        ? detail + '; additional link types require manual review'
+        : detail
+    };
+  }
+  if (blockerAssessment.hasUnknownRelationship) {
+    return {
+      label: 'Blocking relationships',
+      state: 'unknown',
+      detail: 'Unrecognized issue-link relationship; inspect manually before treating blockers as clear'
     };
   }
   return {
@@ -175,14 +210,14 @@ export function assess(issue, remoteLinks = null) {
   const fields = issue.fields;
   const links = Array.isArray(fields.issuelinks) ? fields.issuelinks : null;
   const children = Array.isArray(fields.subtasks) ? fields.subtasks : null;
-  const blockers = getUnresolvedBlockers(links);
+  const blockerAssessment = getUnresolvedBlockers(links);
   const openChildren = getOpenChildKeys(children);
   const documents = getSafeDocuments(remoteLinks);
 
   const checks = [
     descriptionCheck(fields.description),
     assigneeCheck(fields.assignee),
-    blockerCheck(links, blockers),
+    blockerCheck(links, blockerAssessment),
     subtaskCheck(children, openChildren),
     linkedResourceCheck(remoteLinks, documents)
   ];
