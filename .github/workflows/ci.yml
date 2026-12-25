@@ -197,7 +197,7 @@ jobs:
           cache-dependency-path: 'integrations/codegeist-genesis/package-lock.json'
 
       - name: Install lockfile-pinned dependencies
-        run: npm ci
+        run: npm ci --ignore-scripts --include=dev
 
       - name: Run Forge Context Gate unit tests
         run: npm test
