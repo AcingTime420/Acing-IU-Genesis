@@ -1,0 +1,15 @@
+modules:
+  jira:issuePanel:
+    - key: genesis-context-gate-panel
+      resource: main
+      title: Genesis Context Gate
+      icon: resource:main;shield.svg
+resources:
+  - key: main
+    path: dist
+app:
+  runtime:
+    name: nodejs22.x
+permissions:
+  scopes:
+    - read:jira-work
