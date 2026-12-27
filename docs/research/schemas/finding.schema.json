@@ -1,0 +1,210 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:acing-iu:gen-sec:schemas:finding:1.0.0",
+  "title": "Genesis Defensive Security Finding",
+  "description": "Proposed schema for authorized, evidence-backed defensive findings. It does not authorize testing or remediation.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "finding_id",
+    "title",
+    "status",
+    "severity",
+    "confidence",
+    "asset_id",
+    "authorization_id",
+    "observed_at",
+    "source",
+    "description",
+    "evidence",
+    "data_classification"
+  ],
+  "properties": {
+    "schema_version": {
+      "const": "1.0.0"
+    },
+    "finding_id": {
+      "type": "string",
+      "pattern": "^GEN-SEC-[0-9]{4,}$"
+    },
+    "title": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 180
+    },
+    "status": {
+      "enum": [
+        "DRAFT",
+        "VALIDATION_REQUIRED",
+        "VALIDATED",
+        "TRIAGED",
+        "REMEDIATION_PROPOSED",
+        "OWNER_ACCEPTED",
+        "FIX_IN_PROGRESS",
+        "RETEST_PENDING",
+        "CLOSED",
+        "FALSE_POSITIVE",
+        "DUPLICATE",
+        "ACCEPTED_RISK",
+        "BLOCKED",
+        "NOT_RETESTED"
+      ]
+    },
+    "severity": {
+      "enum": [
+        "CRITICAL",
+        "HIGH",
+        "MEDIUM",
+        "LOW",
+        "INFORMATIONAL",
+        "UNASSESSED"
+      ]
+    },
+    "confidence": {
+      "enum": [
+        "HIGH",
+        "MEDIUM",
+        "LOW",
+        "UNCONFIRMED"
+      ]
+    },
+    "asset_id": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 200
+    },
+    "authorization_id": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 200
+    },
+    "environment": {
+      "type": "string",
+      "maxLength": 200
+    },
+    "observed_at": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "source": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "kind",
+        "name",
+        "version"
+      ],
+      "properties": {
+        "kind": {
+          "enum": [
+            "MANUAL_REVIEW",
+            "CONFIG_EXPORT",
+            "SCANNER_REPORT",
+            "PLATFORM_API",
+            "TEST_FIXTURE",
+            "OTHER"
+          ]
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 160
+        },
+        "version": {
+          "type": "string",
+          "maxLength": 100
+        },
+        "reference": {
+          "type": "string",
+          "maxLength": 500
+        }
+      }
+    },
+    "description": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 5000
+    },
+    "impact": {
+      "type": "string",
+      "maxLength": 3000
+    },
+    "limitations": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "maxLength": 1000
+      }
+    },
+    "evidence": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "artifact_ref",
+          "sha256",
+          "classification",
+          "redacted"
+        ],
+        "properties": {
+          "artifact_ref": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 500
+          },
+          "sha256": {
+            "type": "string",
+            "pattern": "^[a-fA-F0-9]{64}$"
+          },
+          "classification": {
+            "enum": [
+              "PUBLIC",
+              "INTERNAL",
+              "CONFIDENTIAL",
+              "RESTRICTED"
+            ]
+          },
+          "redacted": {
+            "type": "boolean"
+          }
+        }
+      }
+    },
+    "data_classification": {
+      "enum": [
+        "PUBLIC",
+        "INTERNAL",
+        "CONFIDENTIAL",
+        "RESTRICTED"
+      ]
+    },
+    "recommendation": {
+      "type": "string",
+      "maxLength": 3000
+    },
+    "remediation_owner": {
+      "type": "string",
+      "maxLength": 200
+    },
+    "target_date": {
+      "type": "string",
+      "format": "date"
+    },
+    "retest_status": {
+      "enum": [
+        "FIXED",
+        "PARTIALLY_FIXED",
+        "NOT_FIXED",
+        "NOT_RETESTED",
+        "INCONCLUSIVE"
+      ]
+    },
+    "reviewer": {
+      "type": "string",
+      "maxLength": 200
+    }
+  }
+}
