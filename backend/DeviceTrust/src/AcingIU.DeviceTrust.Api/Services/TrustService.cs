@@ -61,6 +61,7 @@ public sealed class TrustService : ITrustService
                 "/api/trust/telemetry/submit",
                 callerUserId,
                 "ownership_or_unenrolled",
+                isPrivileged,
                 traceId,
                 ct);
             return TelemetrySubmitResult.NotFound();
@@ -75,6 +76,7 @@ public sealed class TrustService : ITrustService
                 "/api/trust/telemetry/submit",
                 callerUserId,
                 "below_min_trust_score",
+                isPrivileged,
                 traceId,
                 ct);
             return TelemetrySubmitResult.NotFound();
@@ -103,6 +105,7 @@ public sealed class TrustService : ITrustService
                 "/api/trust/devices",
                 callerUserId,
                 "ownership_or_role",
+                isPrivileged,
                 traceId,
                 ct);
             return DeviceAccessResult.NotFound();
@@ -128,6 +131,7 @@ public sealed class TrustService : ITrustService
                 "/api/trust/devices/enroll",
                 callerUserId,
                 "privileged_required",
+                isPrivileged,
                 traceId,
                 ct);
             return DeviceAccessResult.NotFound();
@@ -164,6 +168,7 @@ public sealed class TrustService : ITrustService
         string resource,
         Guid callerUserId,
         string reason,
+        bool isPrivileged,
         string? traceId,
         CancellationToken ct)
     {
