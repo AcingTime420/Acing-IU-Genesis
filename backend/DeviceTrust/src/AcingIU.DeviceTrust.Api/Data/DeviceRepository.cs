@@ -25,6 +25,8 @@ public sealed class DbConnectionFactory : IDbConnectionFactory
     }
 }
 
+public sealed record TelemetryScoreDecision(int Score, int Threshold, bool Allowed);
+
 public interface IDeviceRepository
 {
     /// <summary>
@@ -34,11 +36,9 @@ public interface IDeviceRepository
     /// </summary>
     Task<TelemetryMutationResult> TryAuthorizedTelemetryUpdateWithAuditAsync(
         TelemetrySubmitRequest req,
-        int score,
+        TelemetryScoreDecision decision,
         Guid callerUserId,
         bool isPrivileged,
-        int threshold,
-        bool scoreAllowed,
         string? traceId,
         CancellationToken ct = default);
 
@@ -63,14 +63,13 @@ public sealed class DeviceRepository : IDeviceRepository
 
     public async Task<TelemetryMutationResult> TryAuthorizedTelemetryUpdateWithAuditAsync(
         TelemetrySubmitRequest req,
-        int score,
+        TelemetryScoreDecision decision,
         Guid callerUserId,
         bool isPrivileged,
-        int threshold,
-        bool scoreAllowed,
         string? traceId,
         CancellationToken ct = default)
     {
+        var (score, threshold, scoreAllowed) = decision;
         await using var conn = await _db.CreateOpenConnectionAsync(ct);
         await using var tx = await conn.BeginTransactionAsync(ct);
 

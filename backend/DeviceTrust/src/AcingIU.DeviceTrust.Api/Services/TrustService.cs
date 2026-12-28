@@ -52,7 +52,7 @@ public sealed class TrustService : ITrustService
         var scoreAllowed = score >= threshold;
 
         var mutation = await _repo.TryAuthorizedTelemetryUpdateWithAuditAsync(
-            req, score, callerUserId, isPrivileged, threshold, scoreAllowed, traceId, ct);
+            req, new TelemetryScoreDecision(score, threshold, scoreAllowed), callerUserId, isPrivileged, traceId, ct);
 
         if (mutation.Outcome != TelemetryMutationOutcome.Updated || mutation.Device is null)
         {

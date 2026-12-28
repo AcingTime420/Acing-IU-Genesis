@@ -19,8 +19,14 @@ public sealed class TrustServiceDenialAuditTests
         var repository = new RecordingRepository();
         var service = new TrustService(repository, new TrustScoreEngine());
 
-        var result = await service.SubmitTelemetryAsync(Request(), Caller, isPrivileged, TraceId);
+        var request = Request();
+        var (score, _) = new TrustScoreEngine().Compute(request);
+        var result = await service.SubmitTelemetryAsync(request, Caller, isPrivileged, TraceId);
 
+        Assert.Equal(new TelemetryScoreDecision(score, 80, score >= 80), repository.LastDecision);
+        Assert.Equal(Caller, repository.LastCaller);
+        Assert.Equal(isPrivileged, repository.LastPrivilege);
+        Assert.Equal(TraceId, repository.LastTrace);
         Assert.Equal(DeviceAccessOutcome.NotFound, result.Outcome);
         Assert.Null(result.Device);
         AssertDenial(repository, "trust.telemetry.access_denied", "/api/trust/telemetry/submit",
@@ -115,9 +121,21 @@ public sealed class TrustServiceDenialAuditTests
         public TelemetryMutationResult Mutation { get; init; } = TelemetryMutationResult.Rejected();
         public DeviceOwnershipRecord? Ownership { get; init; }
 
+        public TelemetryScoreDecision? LastDecision { get; private set; }
+        public Guid LastCaller { get; private set; }
+        public bool LastPrivilege { get; private set; }
+        public string? LastTrace { get; private set; }
+
         public Task<TelemetryMutationResult> TryAuthorizedTelemetryUpdateWithAuditAsync(
-            TelemetrySubmitRequest req, int score, Guid callerUserId, bool isPrivileged, int threshold,
-            bool scoreAllowed, string? traceId, CancellationToken ct = default) => Task.FromResult(Mutation);
+            TelemetrySubmitRequest req, TelemetryScoreDecision decision, Guid callerUserId, bool isPrivileged,
+            string? traceId, CancellationToken ct = default)
+        {
+            LastDecision = decision;
+            LastCaller = callerUserId;
+            LastPrivilege = isPrivileged;
+            LastTrace = traceId;
+            return Task.FromResult(Mutation);
+        }
 
         public Task<DeviceOwnershipRecord?> GetByHwIdAsync(string hwId, CancellationToken ct = default) =>
             Task.FromResult(Ownership);

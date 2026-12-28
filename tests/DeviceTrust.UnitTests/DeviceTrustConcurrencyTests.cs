@@ -198,8 +198,8 @@ public sealed class DeviceTrustConcurrencyTests : IAsyncLifetime
             SelinuxStatus = "Enforcing"
         };
 
-        var t1 = repo.TryAuthorizedTelemetryUpdateWithAuditAsync(req, 80, callerA, false, 70, true, "t1");
-        var t2 = repo.TryAuthorizedTelemetryUpdateWithAuditAsync(req, 80, callerB, false, 70, true, "t2");
+        var t1 = repo.TryAuthorizedTelemetryUpdateWithAuditAsync(req, new TelemetryScoreDecision(80, 70, true), callerA, false, "t1");
+        var t2 = repo.TryAuthorizedTelemetryUpdateWithAuditAsync(req, new TelemetryScoreDecision(80, 70, true), callerB, false, "t2");
 
         var results = await Task.WhenAll(t1, t2);
 
@@ -235,8 +235,8 @@ public sealed class DeviceTrustConcurrencyTests : IAsyncLifetime
 
         var req = new TelemetrySubmitRequest { HwIdentifier = hw, SocModel = "Emulated", SelinuxStatus = "Enforcing" };
 
-        var ownerTask = repo.TryAuthorizedTelemetryUpdateWithAuditAsync(req, 90, owner, false, 70, true, "owner");
-        var otherTask = repo.TryAuthorizedTelemetryUpdateWithAuditAsync(req, 10, other, false, 70, false, "other");
+        var ownerTask = repo.TryAuthorizedTelemetryUpdateWithAuditAsync(req, new TelemetryScoreDecision(90, 70, true), owner, false, "owner");
+        var otherTask = repo.TryAuthorizedTelemetryUpdateWithAuditAsync(req, new TelemetryScoreDecision(10, 70, false), other, false, "other");
 
         var results = await Task.WhenAll(ownerTask, otherTask);
 
