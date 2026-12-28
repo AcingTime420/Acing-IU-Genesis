@@ -100,25 +100,29 @@ public sealed class DeviceRepository : IDeviceRepository
             cmd.Parameters.AddWithValue("caller", callerUserId);
             cmd.Parameters.AddWithValue("privileged", isPrivileged);
 
-            await using var reader = await cmd.ExecuteReaderAsync(ct);
-            if (!await reader.ReadAsync(ct))
+            TrustScoreResponse? device = null;
+            await using (var reader = await cmd.ExecuteReaderAsync(ct))
             {
-                await reader.DisposeAsync();
+                if (await reader.ReadAsync(ct))
+                {
+                    device = new TrustScoreResponse
+                    {
+                        DeviceId = reader.GetGuid(0),
+                        HwIdentifier = reader.GetString(1),
+                        SocModel = reader.GetString(2),
+                        TrustScore = reader.GetInt32(3),
+                        UpdatedAt = reader.GetFieldValue<DateTimeOffset>(4),
+                        Threshold = threshold,
+                        Allowed = scoreAllowed
+                    };
+                }
+            }
+
+            if (device is null)
+            {
                 await tx.RollbackAsync(ct);
                 return TelemetryMutationResult.Rejected();
             }
-
-            var device = new TrustScoreResponse
-            {
-                DeviceId = reader.GetGuid(0),
-                HwIdentifier = reader.GetString(1),
-                SocModel = reader.GetString(2),
-                TrustScore = reader.GetInt32(3),
-                UpdatedAt = reader.GetFieldValue<DateTimeOffset>(4),
-                Threshold = threshold,
-                Allowed = scoreAllowed
-            };
-            await reader.DisposeAsync();
 
             await using var auditCmd = new NpgsqlCommand(
                 """
