@@ -90,7 +90,7 @@ public sealed class DeviceRepository : IDeviceRepository
                         OR (owner_user_id IS NOT NULL AND owner_user_id = @caller)
                       )
                 RETURNING id, hw_identifier, soc_model, trust_score, updated_at
-                """, conn, (NpgsqlTransaction)tx);
+                """, conn, tx);
 
             cmd.Parameters.AddWithValue("hw", req.HwIdentifier);
             cmd.Parameters.AddWithValue("soc", req.SocModel);
@@ -124,7 +124,7 @@ public sealed class DeviceRepository : IDeviceRepository
                 """
                 INSERT INTO security_audit_logs (event_type, severity, actor, resource_accessed, payload, trace_id)
                 VALUES (@type, @sev, @actor, @resource, @payload::jsonb, @trace)
-                """, conn, (NpgsqlTransaction)tx);
+                """, conn, tx);
 
             var payloadJson = System.Text.Json.JsonSerializer.Serialize(new
             {
