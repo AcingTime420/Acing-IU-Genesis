@@ -8,8 +8,13 @@
 4. Threat Model: THREAT_MODEL.md — STRIDE gaps? Attack surface for planned containers?
 
 ## How To Validate
-bash scripts/validate-premerge.sh
-bash build.sh
+From a clean checkout of the commit you intend to review, run the baseline checks from the repository root.
+
+```bash
+bash scripts/validate-premerge.sh --skip-build --skip-compose
+```
+
+This checks for tracked build artifacts and checks the environment-file baseline. Record the result and review the selected area in the source. The Guardian build is blocked on this baseline because `build.sh` refers to a missing `system/security/guardian/build/` directory. Record the build as **not run**.
 
 ## How To Submit
 Include: Area, Commit, Risk (Low/Med/High), 1 Finding, 1 Fix. Tag: needs-review
