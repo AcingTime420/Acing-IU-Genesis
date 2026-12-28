@@ -196,8 +196,9 @@ public sealed class DeviceRepository : IDeviceRepository
             };
         }
 
-        await InsertAuditAsync(conn, tx, "trust.device.enroll", "INFO", enrolledBy.ToString("D"),
-            "/api/trust/devices/enroll", new { deviceId = device.DeviceId, score }, traceId, ct);
+        await InsertAuditAsync(conn, tx, new AuditEntry(
+            "trust.device.enroll", "INFO", enrolledBy.ToString("D"),
+            "/api/trust/devices/enroll", new { deviceId = device.DeviceId, score }, traceId), ct);
         await tx.CommitAsync(ct);
         return device;
     }
@@ -262,18 +263,21 @@ public sealed class DeviceRepository : IDeviceRepository
     public async Task WriteAuditAsync(string eventType, string severity, string actor, string? resource, object? payload, string? traceId, CancellationToken ct = default)
     {
         await using var conn = await _db.CreateOpenConnectionAsync(ct);
-        await InsertAuditAsync(conn, null, eventType, severity, actor, resource, payload, traceId, ct);
+        await InsertAuditAsync(conn, null, new AuditEntry(eventType, severity, actor, resource, payload, traceId), ct);
     }
+
+    private sealed record AuditEntry(
+        string EventType,
+        string Severity,
+        string Actor,
+        string? Resource,
+        object? Payload,
+        string? TraceId);
 
     private static async Task InsertAuditAsync(
         NpgsqlConnection conn,
         NpgsqlTransaction? tx,
-        string eventType,
-        string severity,
-        string actor,
-        string? resource,
-        object? payload,
-        string? traceId,
+        AuditEntry entry,
         CancellationToken ct)
     {
         await using var cmd = new NpgsqlCommand(
@@ -281,12 +285,12 @@ public sealed class DeviceRepository : IDeviceRepository
             INSERT INTO security_audit_logs (event_type, severity, actor, resource_accessed, payload, trace_id)
             VALUES (@type, @sev, @actor, @resource, @payload::jsonb, @trace)
             """, conn, tx);
-        cmd.Parameters.AddWithValue("type", eventType);
-        cmd.Parameters.AddWithValue("sev", severity);
-        cmd.Parameters.AddWithValue("actor", actor);
-        cmd.Parameters.AddWithValue("resource", (object?)resource ?? DBNull.Value);
-        cmd.Parameters.AddWithValue("payload", payload is null ? DBNull.Value : System.Text.Json.JsonSerializer.Serialize(payload));
-        cmd.Parameters.AddWithValue("trace", (object?)traceId ?? DBNull.Value);
+        cmd.Parameters.AddWithValue("type", entry.EventType);
+        cmd.Parameters.AddWithValue("sev", entry.Severity);
+        cmd.Parameters.AddWithValue("actor", entry.Actor);
+        cmd.Parameters.AddWithValue("resource", (object?)entry.Resource ?? DBNull.Value);
+        cmd.Parameters.AddWithValue("payload", entry.Payload is null ? DBNull.Value : System.Text.Json.JsonSerializer.Serialize(entry.Payload));
+        cmd.Parameters.AddWithValue("trace", (object?)entry.TraceId ?? DBNull.Value);
         await cmd.ExecuteNonQueryAsync(ct);
     }
 
