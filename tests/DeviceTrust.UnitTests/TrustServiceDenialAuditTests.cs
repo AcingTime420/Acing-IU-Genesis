@@ -47,6 +47,8 @@ public sealed class TrustServiceDenialAuditTests
         var result = await service.SubmitTelemetryAsync(request, Caller, false, TraceId);
 
         Assert.Equal(DeviceAccessOutcome.NotFound, result.Outcome);
+        Assert.Null(result.Device);
+        Assert.Null(repository.LastDecision); // repository mutation was not invoked
         AssertDenial(repository, "trust.telemetry.policy_denied", "/api/trust/telemetry/submit",
             "below_min_trust_score", false);
     }

@@ -52,7 +52,7 @@ paths:
         '403':
           $ref: '#/components/responses/Problem'
         '404':
-          description: Device not enrolled or caller not authorized (anti-enumeration)
+          description: Device not enrolled, caller not authorized, or non-privileged caller below the trust threshold; no device mutation on denial.
           $ref: '#/components/responses/Problem'
 
   /api/trust/devices/enroll:
@@ -188,62 +188,69 @@ components:
   schemas:
     TelemetrySubmission:
       type: object
-      additionalProperties: false
-      required:
-        - hardwareId
+      required: [hwIdentifier, socModel]
       properties:
-        hardwareId:
+        hwIdentifier:
           type: string
           minLength: 1
-        deviceName:
-          type:
-            - string
-            - 'null'
-        platform:
-          type:
-            - string
-            - 'null'
-        operatingSystemVersion:
-          type:
-            - string
-            - 'null'
-        rooted:
-          type: boolean
-        bootloaderUnlocked:
-          type: boolean
-        secureBootEnabled:
-          type: boolean
-        diskEncryptionEnabled:
-          type: boolean
-        knoxIntact:
-          type: boolean
-        submittedAt:
+          maxLength: 100
+        socModel:
           type: string
-          format: date-time
+          minLength: 1
+          maxLength: 100
+        selinuxStatus:
+          type: string
+          maxLength: 50
+          default: Enforcing
+        bootloaderLocked:
+          type: boolean
+          default: true
+        partitionsUnmodified:
+          type: boolean
+          default: true
+        knoxWarrantyFuseIntact:
+          type: boolean
+          default: true
+        isRooted:
+          type: boolean
+          default: false
 
     TrustEvaluationResponse:
       type: object
       additionalProperties: false
-      required:
-        - hardwareId
-        - trustScore
-        - trusted
+      required: [deviceId, hwIdentifier, socModel, trustScore, allowed, threshold, breakdown, updatedAt]
       properties:
-        hardwareId:
+        deviceId:
+          type: string
+          format: uuid
+        hwIdentifier:
+          type: string
+        socModel:
           type: string
         trustScore:
           type: integer
-          minimum: 0
-          maximum: 100
-        trusted:
+        allowed:
           type: boolean
-        evaluatedAt:
+        threshold:
+          type: integer
+        breakdown:
+          type: object
+          additionalProperties: false
+          required: [selinuxPoints, bootloaderPoints, partitionPoints, knoxPoints, rootPenalty]
+          properties:
+            selinuxPoints:
+              type: integer
+            bootloaderPoints:
+              type: integer
+            partitionPoints:
+              type: integer
+            knoxPoints:
+              type: integer
+            rootPenalty:
+              type: integer
+        updatedAt:
           type: string
           format: date-time
-        reasons:
-          type: array
-          items:
-            type: string
 
     DeviceDetails:
       type: object

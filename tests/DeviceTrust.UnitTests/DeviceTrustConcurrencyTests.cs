@@ -9,7 +9,7 @@ namespace AcingIU.DeviceTrust.UnitTests;
 
 /// <summary>
 /// Real PostgreSQL concurrency tests for atomic ownership enforcement.
-/// Requires Docker (Testcontainers). Skipped when Docker is unavailable.
+/// Requires Docker (Testcontainers). Infrastructure failures fail the test run.
 /// </summary>
 public sealed class DeviceTrustConcurrencyTests : IAsyncLifetime
 {
@@ -18,31 +18,16 @@ public sealed class DeviceTrustConcurrencyTests : IAsyncLifetime
 
     public async Task InitializeAsync()
     {
-        try
-        {
-            _postgres = new PostgreSqlBuilder()
-                .WithImage("postgres:16-alpine")
-                .WithDatabase("devicetrust_test")
-                .WithUsername("test")
-                .WithPassword("test")
-                .Build();
+        _postgres = new PostgreSqlBuilder()
+            .WithImage("postgres:16-alpine")
+            .WithDatabase("devicetrust_test")
+            .WithUsername("test")
+            .WithPassword("test")
+            .Build();
 
-            await _postgres.StartAsync();
-            _connectionString = _postgres.GetConnectionString();
-            await CreateSchemaAsync();
-        }
-        catch (Exception ex)
-        {
-            var inCi = !string.IsNullOrEmpty(Environment.GetEnvironmentVariable("CI"))
-                       || !string.IsNullOrEmpty(Environment.GetEnvironmentVariable("GITHUB_ACTIONS"));
-            if (inCi)
-                throw new InvalidOperationException(
-                    "Docker is required for DeviceTrust concurrency tests in CI.", ex);
-
-            // Local development: allow skip when Docker is unavailable.
-            _postgres = null;
-            _connectionString = null;
-        }
+        await _postgres.StartAsync();
+        _connectionString = _postgres.GetConnectionString();
+        await CreateSchemaAsync();
     }
 
     public async Task DisposeAsync()
@@ -57,6 +42,7 @@ public sealed class DeviceTrustConcurrencyTests : IAsyncLifetime
         await conn.OpenAsync();
         await using var cmd = new NpgsqlCommand(
             """
+            CREATE TABLE users (id UUID PRIMARY KEY);
             CREATE TABLE registered_devices (
                 id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
                 hw_identifier TEXT UNIQUE NOT NULL,
@@ -64,7 +50,7 @@ public sealed class DeviceTrustConcurrencyTests : IAsyncLifetime
                 trust_score INT,
                 selinux_status TEXT,
                 knox_warranty_fuse_blown BOOLEAN,
-                owner_user_id UUID,
+                owner_user_id UUID REFERENCES users(id) ON DELETE SET NULL,
                 last_seen_at TIMESTAMPTZ,
                 updated_at TIMESTAMPTZ
             );
@@ -91,9 +77,7 @@ public sealed class DeviceTrustConcurrencyTests : IAsyncLifetime
     [Fact]
     public async Task EnrollmentAuditFailure_RollsBackDeviceAndAllowsRetry()
     {
-        if (_connectionString is null) return;
-
-        var repo = new DeviceRepository(new TestConnectionFactory(_connectionString));
+        var repo = new DeviceRepository(new TestConnectionFactory(_connectionString!));
         var service = new TrustService(repo, new TrustScoreEngine());
         var owner = Guid.NewGuid();
         var request = new TelemetrySubmitRequest
@@ -103,6 +87,7 @@ public sealed class DeviceTrustConcurrencyTests : IAsyncLifetime
             SelinuxStatus = "Enforcing"
         };
         const string traceId = "enroll-audit-retry";
+        await SeedUsersAsync(owner);
 
         await using var conn = new NpgsqlConnection(_connectionString);
         await conn.OpenAsync();
@@ -145,9 +130,7 @@ public sealed class DeviceTrustConcurrencyTests : IAsyncLifetime
     [Fact]
     public async Task ConcurrentEnrollment_OnlyOneOwnerAndSuccessAuditPersist()
     {
-        if (_connectionString is null) return;
-
-        var repo = new DeviceRepository(new TestConnectionFactory(_connectionString));
+        var repo = new DeviceRepository(new TestConnectionFactory(_connectionString!));
         var service = new TrustService(repo, new TrustScoreEngine());
         var request = new TelemetrySubmitRequest
         {
@@ -157,6 +140,7 @@ public sealed class DeviceTrustConcurrencyTests : IAsyncLifetime
         };
         var firstOwner = Guid.NewGuid();
         var secondOwner = Guid.NewGuid();
+        await SeedUsersAsync(firstOwner, secondOwner);
         var first = service.EnrollDeviceAsync(request, firstOwner, true, "enroll-first");
         var second = service.EnrollDeviceAsync(request, secondOwner, true, "enroll-second");
         var results = await Task.WhenAll(first, second);
@@ -184,9 +168,7 @@ public sealed class DeviceTrustConcurrencyTests : IAsyncLifetime
     [Fact]
     public async Task ConcurrentUnknownHwId_BothRejected_NoRowCreated()
     {
-        if (_connectionString is null) return; // skip when no Docker
-
-        var repo = new DeviceRepository(new TestConnectionFactory(_connectionString));
+        var repo = new DeviceRepository(new TestConnectionFactory(_connectionString!));
         var hw = "CONCURRENT-UNKNOWN-" + Guid.NewGuid().ToString("N")[..8];
         var callerA = Guid.NewGuid();
         var callerB = Guid.NewGuid();
@@ -217,12 +199,12 @@ public sealed class DeviceTrustConcurrencyTests : IAsyncLifetime
     [Fact]
     public async Task ConcurrentCrossOwner_OnlyOwnerSucceeds()
     {
-        if (_connectionString is null) return;
-
-        var repo = new DeviceRepository(new TestConnectionFactory(_connectionString));
+        var repo = new DeviceRepository(new TestConnectionFactory(_connectionString!));
         var hw = "CONCURRENT-OWNED-" + Guid.NewGuid().ToString("N")[..8];
         var owner = Guid.NewGuid();
         var other = Guid.NewGuid();
+
+        await SeedUsersAsync(owner, other);
 
         // Pre-enroll owned by owner
         await using var conn = new NpgsqlConnection(_connectionString);
@@ -251,6 +233,83 @@ public sealed class DeviceTrustConcurrencyTests : IAsyncLifetime
         check.Parameters.AddWithValue("hw", hw);
         var score = (int)(await check.ExecuteScalarAsync() ?? 0);
         Assert.Equal(90, score);
+    }
+
+    [Fact]
+    public async Task DeletedEnrollmentSubject_IsRejectedWithoutDeviceOrSuccessAudit()
+    {
+        var repo = new DeviceRepository(new TestConnectionFactory(_connectionString!));
+        var service = new TrustService(repo, new TrustScoreEngine());
+        var caller = Guid.NewGuid();
+        await SeedUsersAsync(caller);
+        await using var conn = new NpgsqlConnection(_connectionString);
+        await conn.OpenAsync();
+        await using var delete = new NpgsqlCommand("DELETE FROM users WHERE id = @id", conn);
+        delete.Parameters.AddWithValue("id", caller);
+        await delete.ExecuteNonQueryAsync();
+
+        var request = new TelemetrySubmitRequest { HwIdentifier = "DELETED-SUBJECT", SocModel = "Emulated" };
+        var result = await service.EnrollDeviceAsync(request, caller, true, "deleted-subject");
+
+        Assert.Equal(DeviceAccessOutcome.NotFound, result.Outcome);
+        Assert.Null(await repo.GetByHwIdAsync(request.HwIdentifier));
+        await using var audit = new NpgsqlCommand("SELECT COUNT(*) FROM security_audit_logs WHERE event_type = 'trust.device.enroll'", conn);
+        Assert.Equal(0L, (long)(await audit.ExecuteScalarAsync() ?? 0L));
+    }
+
+    [Fact]
+    public async Task BelowThresholdOwner_LeavesDeviceUnchangedAndRecordsOnlyDenial()
+    {
+        var repo = new DeviceRepository(new TestConnectionFactory(_connectionString!));
+        var service = new TrustService(repo, new TrustScoreEngine());
+        var owner = Guid.NewGuid();
+        await SeedUsersAsync(owner);
+        var initial = new TelemetrySubmitRequest { HwIdentifier = "POLICY-DENIED", SocModel = "Original" };
+        Assert.Equal(DeviceAccessOutcome.Allowed, (await service.EnrollDeviceAsync(initial, owner, true, "initial")).Outcome);
+        var before = Assert.IsType<DeviceOwnershipRecord>(await repo.GetByHwIdAsync(initial.HwIdentifier));
+        var denied = new TelemetrySubmitRequest
+        {
+            HwIdentifier = initial.HwIdentifier,
+            SocModel = "Changed",
+            IsRooted = true,
+            BootloaderLocked = false,
+            PartitionsUnmodified = false,
+            KnoxWarrantyFuseIntact = false,
+            SelinuxStatus = "Permissive"
+        };
+        var result = await service.SubmitTelemetryAsync(denied, owner, false, "below-threshold");
+        Assert.Equal(DeviceAccessOutcome.NotFound, result.Outcome);
+        Assert.Null(result.Device);
+        var direct = await repo.TryAuthorizedTelemetryUpdateWithAuditAsync(
+            denied, new TelemetryScoreDecision(10, 70, false), owner, false, "direct-denied");
+        Assert.Equal(TelemetryMutationOutcome.Rejected, direct.Outcome);
+        var after = Assert.IsType<DeviceOwnershipRecord>(await repo.GetByHwIdAsync(initial.HwIdentifier));
+        Assert.Equal(before.Response.SocModel, after.Response.SocModel);
+        Assert.Equal(before.Response.TrustScore, after.Response.TrustScore);
+        Assert.Equal(before.Response.UpdatedAt, after.Response.UpdatedAt);
+        Assert.Equal(before.OwnerUserId, after.OwnerUserId);
+
+        await using var conn = new NpgsqlConnection(_connectionString);
+        await conn.OpenAsync();
+        await using var audit = new NpgsqlCommand(
+            "SELECT event_type, payload->>'reason' FROM security_audit_logs WHERE trace_id IN ('below-threshold', 'direct-denied')", conn);
+        await using var reader = await audit.ExecuteReaderAsync();
+        Assert.True(await reader.ReadAsync());
+        Assert.Equal("trust.telemetry.policy_denied", reader.GetString(0));
+        Assert.Equal("below_min_trust_score", reader.GetString(1));
+        Assert.False(await reader.ReadAsync());
+    }
+
+    private async Task SeedUsersAsync(params Guid[] users)
+    {
+        await using var conn = new NpgsqlConnection(_connectionString);
+        await conn.OpenAsync();
+        foreach (var user in users)
+        {
+            await using var cmd = new NpgsqlCommand("INSERT INTO users (id) VALUES (@id)", conn);
+            cmd.Parameters.AddWithValue("id", user);
+            await cmd.ExecuteNonQueryAsync();
+        }
     }
 
     private sealed class TestConnectionFactory : IDbConnectionFactory

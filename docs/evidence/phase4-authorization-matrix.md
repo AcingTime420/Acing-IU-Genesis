@@ -53,7 +53,7 @@ Legend: **Allow** = authorized success path · **Deny** = must return 401/403 (o
 
 | Operation | Method | Anon | User | Operator | Admin | Enforcement today | Notes |
 |---|---|---|---|---|---|---|---|
-| Submit telemetry | POST | Deny | Allow (own enrolled) | Allow | Allow | `[Authorize]`; atomic UPDATE WHERE owner or privileged; unknown = 404 | Fail-closed, no silent enroll |
+| Submit telemetry | POST | Deny | Allow (own enrolled and score meets threshold) | Allow | Allow | `[Authorize]`; threshold rejection before mutation; atomic UPDATE WHERE owner or privileged; unknown/unauthorized/below-threshold non-privileged = 404 | Fail-closed, no silent enroll; denied operation does not change device state |
 | Get device by hwId | GET | Deny | Allow only if owner | Allow | Allow | `[Authorize]` + ownership check; non-owner = 404 | Anti-enumeration |
 | List devices | GET | Deny | Deny | Allow | Allow | `[Authorize(Roles = "Admin,Operator")]` | Role gate present |
 

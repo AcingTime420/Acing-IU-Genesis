@@ -70,6 +70,8 @@ public sealed class DeviceRepository : IDeviceRepository
         CancellationToken ct = default)
     {
         var (score, threshold, scoreAllowed) = decision;
+        if (!isPrivileged && (!scoreAllowed || score < threshold))
+            return TelemetryMutationResult.Rejected();
         await using var conn = await _db.CreateOpenConnectionAsync(ct);
         await using var tx = await conn.BeginTransactionAsync(ct);
 
@@ -182,8 +184,9 @@ public sealed class DeviceRepository : IDeviceRepository
         cmd.Parameters.AddWithValue("owner", enrolledBy);
 
         TrustScoreResponse device;
-        await using (var reader = await cmd.ExecuteReaderAsync(ct))
+        try
         {
+            await using var reader = await cmd.ExecuteReaderAsync(ct);
             if (!await reader.ReadAsync(ct)) return null;
 
             device = new TrustScoreResponse
@@ -194,6 +197,15 @@ public sealed class DeviceRepository : IDeviceRepository
                 TrustScore = reader.GetInt32(3),
                 UpdatedAt = reader.GetFieldValue<DateTimeOffset>(4)
             };
+        }
+        catch (PostgresException ex) when (
+            ex.SqlState == PostgresErrorCodes.ForeignKeyViolation &&
+            ex.TableName == "registered_devices" &&
+            ex.ConstraintName == "registered_devices_owner_user_id_fkey")
+        {
+            // A previously authenticated subject may have been deleted.
+            await tx.RollbackAsync(ct);
+            return null;
         }
 
         await InsertAuditAsync(conn, tx, new AuditEntry(

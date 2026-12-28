@@ -23,11 +23,11 @@ Postgres: 127.0.0.1:5432 (devicetrust/devicetrust)
 
 ## Demo
 
-Set three JWTs (HS256, issuer `acing-iu`, audience `acing-iu-api`, signing key `dev-only-signing-key-change-in-production-32b`):
+For the isolated local demo only, use Docker Compose, curl and jq. Set three test JWTs (HS256, issuer `acing-iu`, audience `acing-iu-api`, signing key `dev-only-signing-key-change-in-production-32b`):
 
-- `ADMIN_JWT` — role Admin or Operator, any sub
-- `OWNER_JWT` — sub = the enrolled owner
-- `OTHER_JWT` — different sub, no privileged role
+- `ADMIN_JWT` — role Admin or Operator, with a valid GUID `sub` (the enrollment is bound to this subject).
+- `OWNER_JWT` — the **same GUID subject** as `ADMIN_JWT`, without Admin or Operator roles, to exercise the owner-only path.
+- `OTHER_JWT` — a different valid GUID subject, without Admin or Operator roles.
 
 ```bash
 export ADMIN_JWT=...
@@ -36,7 +36,9 @@ export OTHER_JWT=...
 bash demo.sh
 ```
 
-Expected: enroll 200, owner submit 200, other get 404.
+Expected: enroll 200, owner submit 200, owner lookup 200 with matching identifier, other get 404. Use a new hardware identifier (`HW`) for each run; duplicate enrollment returns 404. The script exits nonzero on unexpected HTTP status.
+
+Offline demo script regression: `bash test-demo.sh` (Linux with bash, jq, and GNU stat; no network or JWT service needed).
 
 ## Production notes
 

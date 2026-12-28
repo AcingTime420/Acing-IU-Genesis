@@ -49,7 +49,7 @@ Console.WriteLine(body);
 if (response.IsSuccessStatusCode)
 {
     Console.WriteLine("\nFetching device (ownership-checked)...");
-    var get = await client.GetAsync($"/api/trust/devices/{hwId}");
+    var get = await client.GetAsync($"/api/trust/devices/{Uri.EscapeDataString(hwId)}");
     Console.WriteLine($"GET Status: {(int)get.StatusCode}");
     Console.WriteLine(await get.Content.ReadAsStringAsync());
 }
@@ -59,4 +59,4 @@ else
 }
 
 static bool IsLoopback(Uri uri) =>
-    uri.Host is "127.0.0.1" or "localhost" or "::1";
+    uri.Host is "127.0.0.1" or "localhost" or "::1" or "[::1]";

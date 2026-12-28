@@ -11,7 +11,7 @@ All trust scores originating from the Android/Guardian path (`AcingVaultEmulator
 
 `POST /api/trust/telemetry/submit` no longer creates devices. Unknown hardware identifiers return HTTP 404. Enrollment is a separate authorized workflow.
 
-Ownership is enforced atomically in the repository `UPDATE ... WHERE` clause. Non-owners and non-privileged callers receive 404 (anti-enumeration). Success audit and mutation share one transaction.
+Ownership is enforced atomically in the repository `UPDATE ... WHERE` clause. Non-owners and non-privileged callers receive 404 (anti-enumeration). Success audit and mutation share one transaction. Non-privileged below-threshold requests return the same HTTP 404 without changing device state; the service attempts a denial audit before returning. A denial remains a denial if audit storage is unavailable. Existing privileged telemetry handling is unchanged. This contract requires regression verification on the resulting revision.
 
 ## Fixture client
 

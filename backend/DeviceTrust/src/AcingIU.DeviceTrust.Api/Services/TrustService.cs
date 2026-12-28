@@ -51,6 +51,20 @@ public sealed class TrustService : ITrustService
         var threshold = await _repo.GetTrustThresholdAsync(ct);
         var scoreAllowed = score >= threshold;
 
+        // Deny before any device mutation; do not expose whether the device exists.
+        if (!scoreAllowed && !isPrivileged)
+        {
+            await TryWriteDenialAuditAsync(
+                "trust.telemetry.policy_denied",
+                "/api/trust/telemetry/submit",
+                callerUserId,
+                "below_min_trust_score",
+                isPrivileged,
+                traceId,
+                ct);
+            return TelemetrySubmitResult.NotFound();
+        }
+
         var mutation = await _repo.TryAuthorizedTelemetryUpdateWithAuditAsync(
             req, new TelemetryScoreDecision(score, threshold, scoreAllowed), callerUserId, isPrivileged, traceId, ct);
 
@@ -61,21 +75,6 @@ public sealed class TrustService : ITrustService
                 "/api/trust/telemetry/submit",
                 callerUserId,
                 "ownership_or_unenrolled",
-                isPrivileged,
-                traceId,
-                ct);
-            return TelemetrySubmitResult.NotFound();
-        }
-
-        // Lightweight policy gate: reject if score is below configured threshold
-        // (full ABAC engine remains target for additional MFA/time rules)
-        if (!scoreAllowed && !isPrivileged)
-        {
-            await TryWriteDenialAuditAsync(
-                "trust.telemetry.policy_denied",
-                "/api/trust/telemetry/submit",
-                callerUserId,
-                "below_min_trust_score",
                 isPrivileged,
                 traceId,
                 ct);
@@ -142,7 +141,7 @@ public sealed class TrustService : ITrustService
         var enrolled = await _repo.TryEnrollDeviceWithAuditAsync(req, score, callerUserId, traceId, ct);
 
         if (enrolled is null)
-            return DeviceAccessResult.NotFound(); // already exists
+            return DeviceAccessResult.NotFound(); // already exists or enrollment rejected
 
         enrolled.Threshold = threshold;
         enrolled.Allowed = score >= threshold;

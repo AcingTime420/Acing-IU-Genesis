@@ -8,6 +8,8 @@
 
 ## Steps
 
+For an existing DeviceTrust database, the [ownership cutover procedure](../../evidence/devicetrust-ownership-cutover.md) is mandatory before deployment: freeze legacy writes, reconcile every owner binding under approved change control, and keep the freeze until legacy instances are isolated and final verification succeeds.
+
 ```bash
 git clone <repo> && cd Acing-IU
 cp infrastructure/.env.example infrastructure/.env
