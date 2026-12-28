@@ -1,0 +1,38 @@
+# Genesis DeviceTrust Control Plane — working product slice
+# Fail-closed ownership, privileged enrollment, health checks.
+# Android signals are emulated; no live hardware attestation.
+
+name: genesis-devicetrust
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: devicetrust
+      POSTGRES_PASSWORD: devicetrust
+      POSTGRES_DB: devicetrust
+    ports:
+      - "127.0.0.1:5432:5432"
+    volumes:
+      - ./init.sql:/docker-entrypoint-initdb.d/init.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U devicetrust -d devicetrust"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  device-trust:
+    build:
+      context: ../..
+      dockerfile: backend/DeviceTrust/src/AcingIU.DeviceTrust.Api/Dockerfile
+    environment:
+      ConnectionStrings__Default: Host=postgres;Port=5432;Database=devicetrust;Username=devicetrust;Password=devicetrust
+      Jwt__Issuer: acing-iu
+      Jwt__Audience: acing-iu-api
+      Jwt__SigningKey: dev-only-signing-key-change-in-production-32b
+      ASPNETCORE_URLS: http://+:8081
+    ports:
+      - "127.0.0.1:5080:8081"
+    depends_on:
+      postgres:
+        condition: service_healthy
