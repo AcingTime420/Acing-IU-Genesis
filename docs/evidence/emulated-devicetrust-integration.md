@@ -17,10 +17,14 @@ Ownership is enforced atomically in the repository `UPDATE ... WHERE` clause. No
 
 `tools/EmulatedTelemetryFixture` is a minimal console client that posts emulated telemetry and optionally reads the device (subject to ownership).
 
+Set `DEVICE_TRUST_JWT` in the environment using a dedicated test identity before running the fixture. Never pass the token as a command-line argument. Supply the intended absolute endpoint explicitly; only HTTPS or loopback HTTP is accepted. For a local API listening on port 5000, for example:
+
 ```bash
 cd tools/EmulatedTelemetryFixture
-dotnet run -- http://localhost:5000 <jwt> EMULATED-FIXTURE-001
+dotnet run -- http://localhost:5000 EMULATED-FIXTURE-001
 ```
+
+Omitting the endpoint or supplying an invalid or disallowed URI fails before any HTTP request is sent.
 
 ## Residual
 
