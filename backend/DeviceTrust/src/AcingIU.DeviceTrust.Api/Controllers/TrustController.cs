@@ -91,7 +91,6 @@ public sealed class TrustController : ControllerBase
 
     private bool TryGetCallerUserId(out Guid userId)
     {
-        userId = default;
         var sub = User.FindFirstValue(ClaimTypes.NameIdentifier) ?? User.FindFirstValue("sub");
         return Guid.TryParse(sub, out userId);
     }
