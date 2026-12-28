@@ -139,7 +139,7 @@ public sealed class TrustService : ITrustService
 
         var (score, breakdown) = _engine.Compute(req);
         var threshold = await _repo.GetTrustThresholdAsync(ct);
-        var enrolled = await _repo.TryEnrollDeviceAsync(req, score, callerUserId, ct);
+        var enrolled = await _repo.TryEnrollDeviceWithAuditAsync(req, score, callerUserId, traceId, ct);
 
         if (enrolled is null)
             return DeviceAccessResult.NotFound(); // already exists
@@ -147,15 +147,6 @@ public sealed class TrustService : ITrustService
         enrolled.Threshold = threshold;
         enrolled.Allowed = score >= threshold;
         enrolled.Breakdown = breakdown;
-
-        await _repo.WriteAuditAsync(
-            "trust.device.enroll",
-            "INFO",
-            callerUserId.ToString("D"),
-            "/api/trust/devices/enroll",
-            new { deviceId = enrolled.DeviceId, score },
-            traceId,
-            ct);
 
         return DeviceAccessResult.Ok(enrolled);
     }

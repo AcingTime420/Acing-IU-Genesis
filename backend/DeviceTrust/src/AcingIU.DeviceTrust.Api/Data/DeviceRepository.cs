@@ -42,10 +42,12 @@ public interface IDeviceRepository
         string? traceId,
         CancellationToken ct = default);
 
-    Task<TrustScoreResponse?> TryEnrollDeviceAsync(
+    /// <summary>Enroll a new device and record its success audit in one transaction.</summary>
+    Task<TrustScoreResponse?> TryEnrollDeviceWithAuditAsync(
         TelemetrySubmitRequest req,
         int score,
         Guid enrolledBy,
+        string? traceId,
         CancellationToken ct = default);
 
     Task<DeviceOwnershipRecord?> GetByHwIdAsync(string hwId, CancellationToken ct = default);
@@ -151,13 +153,15 @@ public sealed class DeviceRepository : IDeviceRepository
         }
     }
 
-    public async Task<TrustScoreResponse?> TryEnrollDeviceAsync(
+    public async Task<TrustScoreResponse?> TryEnrollDeviceWithAuditAsync(
         TelemetrySubmitRequest req,
         int score,
         Guid enrolledBy,
+        string? traceId,
         CancellationToken ct = default)
     {
         await using var conn = await _db.CreateOpenConnectionAsync(ct);
+        await using var tx = await conn.BeginTransactionAsync(ct);
         await using var cmd = new NpgsqlCommand(
             """
             INSERT INTO registered_devices
@@ -165,7 +169,7 @@ public sealed class DeviceRepository : IDeviceRepository
             VALUES (@hw, @soc, @score, @selinux, @knox_blown, @owner, now(), now())
             ON CONFLICT (hw_identifier) DO NOTHING
             RETURNING id, hw_identifier, soc_model, trust_score, updated_at
-            """, conn);
+            """, conn, tx);
 
         cmd.Parameters.AddWithValue("hw", req.HwIdentifier);
         cmd.Parameters.AddWithValue("soc", req.SocModel);
@@ -174,17 +178,25 @@ public sealed class DeviceRepository : IDeviceRepository
         cmd.Parameters.AddWithValue("knox_blown", !req.KnoxWarrantyFuseIntact);
         cmd.Parameters.AddWithValue("owner", enrolledBy);
 
-        await using var reader = await cmd.ExecuteReaderAsync(ct);
-        if (!await reader.ReadAsync(ct)) return null;
-
-        return new TrustScoreResponse
+        TrustScoreResponse device;
+        await using (var reader = await cmd.ExecuteReaderAsync(ct))
         {
-            DeviceId = reader.GetGuid(0),
-            HwIdentifier = reader.GetString(1),
-            SocModel = reader.GetString(2),
-            TrustScore = reader.GetInt32(3),
-            UpdatedAt = reader.GetFieldValue<DateTimeOffset>(4)
-        };
+            if (!await reader.ReadAsync(ct)) return null;
+
+            device = new TrustScoreResponse
+            {
+                DeviceId = reader.GetGuid(0),
+                HwIdentifier = reader.GetString(1),
+                SocModel = reader.GetString(2),
+                TrustScore = reader.GetInt32(3),
+                UpdatedAt = reader.GetFieldValue<DateTimeOffset>(4)
+            };
+        }
+
+        await InsertAuditAsync(conn, tx, "trust.device.enroll", "INFO", enrolledBy.ToString("D"),
+            "/api/trust/devices/enroll", new { deviceId = device.DeviceId, score }, traceId, ct);
+        await tx.CommitAsync(ct);
+        return device;
     }
 
     public async Task<DeviceOwnershipRecord?> GetByHwIdAsync(string hwId, CancellationToken ct = default)
@@ -247,11 +259,25 @@ public sealed class DeviceRepository : IDeviceRepository
     public async Task WriteAuditAsync(string eventType, string severity, string actor, string? resource, object? payload, string? traceId, CancellationToken ct = default)
     {
         await using var conn = await _db.CreateOpenConnectionAsync(ct);
+        await InsertAuditAsync(conn, null, eventType, severity, actor, resource, payload, traceId, ct);
+    }
+
+    private static async Task InsertAuditAsync(
+        NpgsqlConnection conn,
+        NpgsqlTransaction? tx,
+        string eventType,
+        string severity,
+        string actor,
+        string? resource,
+        object? payload,
+        string? traceId,
+        CancellationToken ct)
+    {
         await using var cmd = new NpgsqlCommand(
             """
             INSERT INTO security_audit_logs (event_type, severity, actor, resource_accessed, payload, trace_id)
             VALUES (@type, @sev, @actor, @resource, @payload::jsonb, @trace)
-            """, conn);
+            """, conn, tx);
         cmd.Parameters.AddWithValue("type", eventType);
         cmd.Parameters.AddWithValue("sev", severity);
         cmd.Parameters.AddWithValue("actor", actor);

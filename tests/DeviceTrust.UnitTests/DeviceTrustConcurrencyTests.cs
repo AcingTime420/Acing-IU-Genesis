@@ -1,5 +1,6 @@
 using AcingIU.DeviceTrust.Api.Data;
 using AcingIU.DeviceTrust.Api.Models;
+using AcingIU.DeviceTrust.Api.Services;
 using Npgsql;
 using Testcontainers.PostgreSql;
 using Xunit;
@@ -85,6 +86,99 @@ public sealed class DeviceTrustConcurrencyTests : IAsyncLifetime
             VALUES ('trust.score.threshold', '{"minimum": 70}'::jsonb);
             """, conn);
         await cmd.ExecuteNonQueryAsync();
+    }
+
+    [Fact]
+    public async Task EnrollmentAuditFailure_RollsBackDeviceAndAllowsRetry()
+    {
+        if (_connectionString is null) return;
+
+        var repo = new DeviceRepository(new TestConnectionFactory(_connectionString));
+        var service = new TrustService(repo, new TrustScoreEngine());
+        var owner = Guid.NewGuid();
+        var request = new TelemetrySubmitRequest
+        {
+            HwIdentifier = "ENROLL-AUDIT-" + Guid.NewGuid().ToString("N"),
+            SocModel = "Emulated",
+            SelinuxStatus = "Enforcing"
+        };
+        const string traceId = "enroll-audit-retry";
+
+        await using var conn = new NpgsqlConnection(_connectionString);
+        await conn.OpenAsync();
+        await using var rejectAudit = new NpgsqlCommand(
+            """
+            ALTER TABLE security_audit_logs ADD CONSTRAINT reject_enrollment_audit
+            CHECK (event_type <> 'trust.device.enroll')
+            """, conn);
+        await rejectAudit.ExecuteNonQueryAsync();
+
+        var failure = await Assert.ThrowsAsync<PostgresException>(
+            () => service.EnrollDeviceAsync(request, owner, true, traceId));
+        Assert.Equal(PostgresErrorCodes.CheckViolation, failure.SqlState);
+        Assert.Null(await repo.GetByHwIdAsync(request.HwIdentifier));
+
+        await using var restoreAudit = new NpgsqlCommand(
+            "ALTER TABLE security_audit_logs DROP CONSTRAINT reject_enrollment_audit", conn);
+        await restoreAudit.ExecuteNonQueryAsync();
+
+        var retry = await service.EnrollDeviceAsync(request, owner, true, traceId);
+        Assert.Equal(DeviceAccessOutcome.Allowed, retry.Outcome);
+        var device = Assert.IsType<TrustScoreResponse>(retry.Device);
+        Assert.Equal(owner, (await repo.GetByHwIdAsync(request.HwIdentifier))?.OwnerUserId);
+
+        var duplicate = await service.EnrollDeviceAsync(request, owner, true, traceId);
+        Assert.Equal(DeviceAccessOutcome.NotFound, duplicate.Outcome);
+
+        await using var checkAudit = new NpgsqlCommand(
+            """
+            SELECT COUNT(*) FROM security_audit_logs
+            WHERE event_type = 'trust.device.enroll' AND payload->>'deviceId' = @device
+              AND actor = @actor AND trace_id = @trace
+            """, conn);
+        checkAudit.Parameters.AddWithValue("device", device.DeviceId.ToString("D"));
+        checkAudit.Parameters.AddWithValue("actor", owner.ToString("D"));
+        checkAudit.Parameters.AddWithValue("trace", traceId);
+        Assert.Equal(1L, (long)(await checkAudit.ExecuteScalarAsync() ?? 0L));
+    }
+
+    [Fact]
+    public async Task ConcurrentEnrollment_OnlyOneOwnerAndSuccessAuditPersist()
+    {
+        if (_connectionString is null) return;
+
+        var repo = new DeviceRepository(new TestConnectionFactory(_connectionString));
+        var service = new TrustService(repo, new TrustScoreEngine());
+        var request = new TelemetrySubmitRequest
+        {
+            HwIdentifier = "ENROLL-RACE-" + Guid.NewGuid().ToString("N"),
+            SocModel = "Emulated",
+            SelinuxStatus = "Enforcing"
+        };
+        var firstOwner = Guid.NewGuid();
+        var secondOwner = Guid.NewGuid();
+        var first = service.EnrollDeviceAsync(request, firstOwner, true, "enroll-first");
+        var second = service.EnrollDeviceAsync(request, secondOwner, true, "enroll-second");
+        var results = await Task.WhenAll(first, second);
+
+        var winner = Assert.Single(results, result => result.Outcome == DeviceAccessOutcome.Allowed);
+        Assert.Single(results, result => result.Outcome == DeviceAccessOutcome.NotFound);
+        var winningOwner = ReferenceEquals(winner, results[0]) ? firstOwner : secondOwner;
+        var device = Assert.IsType<TrustScoreResponse>(winner.Device);
+        Assert.Equal(winningOwner, (await repo.GetByHwIdAsync(request.HwIdentifier))?.OwnerUserId);
+
+        await using var conn = new NpgsqlConnection(_connectionString);
+        await conn.OpenAsync();
+        await using var audit = new NpgsqlCommand(
+            """
+            SELECT actor, payload->>'deviceId' FROM security_audit_logs
+            WHERE event_type = 'trust.device.enroll'
+            """, conn);
+        await using var reader = await audit.ExecuteReaderAsync();
+        Assert.True(await reader.ReadAsync());
+        Assert.Equal(winningOwner.ToString("D"), reader.GetString(0));
+        Assert.Equal(device.DeviceId.ToString("D"), reader.GetString(1));
+        Assert.False(await reader.ReadAsync());
     }
 
     [Fact]

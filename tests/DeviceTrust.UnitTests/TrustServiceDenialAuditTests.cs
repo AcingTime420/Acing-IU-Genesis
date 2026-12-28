@@ -133,8 +133,8 @@ public sealed class TrustServiceDenialAuditTests
                 : Task.CompletedTask;
         }
 
-        public Task<TrustScoreResponse?> TryEnrollDeviceAsync(TelemetrySubmitRequest req, int score,
-            Guid enrolledBy, CancellationToken ct = default) => throw new NotSupportedException();
+        public Task<TrustScoreResponse?> TryEnrollDeviceWithAuditAsync(TelemetrySubmitRequest req, int score,
+            Guid enrolledBy, string? traceId, CancellationToken ct = default) => throw new NotSupportedException();
 
         public Task<IReadOnlyList<DeviceListItem>> ListAsync(int limit = 50, CancellationToken ct = default) =>
             throw new NotSupportedException();
