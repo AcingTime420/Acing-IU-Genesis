@@ -211,7 +211,7 @@ public sealed class GoldenAuthorityFixtureTests
         using var fixtures = LoadFixtures();
         var fixture = Fixture(fixtures, "TC-DRF-01");
         var proposal = ProposalFor(fixtures, fixture, "TC-DRF-01");
-        proposal["agentId"] = "agent-ops-01\\n";
+        proposal["agentId"] = "agent-ops-01\n";
 
         Assert.Throws<AuthorityContractException>(() =>
             AuthorityCanonicalizer.ComputePayloadDigest(JsonSerializer.SerializeToUtf8Bytes(proposal)));
@@ -233,7 +233,7 @@ public sealed class GoldenAuthorityFixtureTests
             JsonSerializer.SerializeToUtf8Bytes(proposal),
             JsonSerializer.SerializeToUtf8Bytes(grant),
             ReferenceNow(fixture),
-            "invalid-key\\n");
+            "invalid-key\n");
 
         Assert.Equal("DENIED", result.Decision);
         Assert.Equal("INVALID_REQUEST", result.ReasonCode);
