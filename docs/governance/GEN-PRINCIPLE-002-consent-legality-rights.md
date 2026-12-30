@@ -49,7 +49,8 @@ The terms MUST, MUST NOT, SHOULD, and MAY are used as engineering requirements.
 | Requester identity cannot be verified | DENY |
 | Actor lacks authority over target/resource/action | DENY |
 | Action conflicts with applicable mandatory law or policy | DENY |
-| Action would violate another party's rights or protected interests | DENY or HOLD for qualified review, according to the policy |
+| A possible rights violation is unresolved on material facts | HOLD/ESCALATE pending qualified review; do not execute while unresolved |
+| A rights violation is confirmed under the applicable approved policy | DENY |
 | Applicable jurisdiction or material facts are uncertain | HOLD/ESCALATE |
 | Required consent is absent, stale, or scope-mismatched | DENY |
 | Grant is expired, replayed, revoked, or altered | DENY |
