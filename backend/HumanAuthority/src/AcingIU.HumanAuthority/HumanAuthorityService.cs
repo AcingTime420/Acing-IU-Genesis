@@ -144,7 +144,7 @@ public sealed class HumanAuthorityService
         if (string.IsNullOrWhiteSpace(value) || value.Length > 128 ||
             !System.Text.RegularExpressions.Regex.IsMatch(
                 value,
-                "^[A-Za-z0-9][A-Za-z0-9._:@/\\\\-]{0,127}\\\\z",
+                "^[A-Za-z0-9][A-Za-z0-9._:@/\\-]{0,127}\\z",
                 System.Text.RegularExpressions.RegexOptions.CultureInvariant,
                 TimeSpan.FromMilliseconds(100)))
         {
