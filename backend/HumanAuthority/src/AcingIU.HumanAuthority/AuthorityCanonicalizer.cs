@@ -362,11 +362,11 @@ public static class AuthorityCanonicalizer
 
     private static void AppendString(StringBuilder builder, string value)
     {
+        // Validate the entire string before emitting any UTF-16 code units.
         _ = StrictUtf8.GetByteCount(value);
         builder.Append('"');
-        for (var index = 0; index < value.Length; index++)
+        foreach (var character in value)
         {
-            var character = value[index];
             switch (character)
             {
                 case '"':
@@ -398,24 +398,7 @@ public static class AuthorityCanonicalizer
                     }
                     else
                     {
-                        if (char.IsHighSurrogate(character))
-                        {
-                            if (index + 1 >= value.Length || !char.IsLowSurrogate(value[index + 1]))
-                            {
-                                throw new AuthorityContractException("invalid Unicode surrogate");
-                            }
-
-                            builder.Append(character);
-                            builder.Append(value[++index]);
-                        }
-                        else if (char.IsLowSurrogate(character))
-                        {
-                            throw new AuthorityContractException("invalid Unicode surrogate");
-                        }
-                        else
-                        {
-                            builder.Append(character);
-                        }
+                        builder.Append(character);
                     }
 
                     break;
@@ -464,31 +447,22 @@ public static class AuthorityCanonicalizer
             return "0";
         }
 
-        string integerPart;
-        string fractionPart;
+        return FormatNumber(digits, decimalExponent, negative);
+    }
+
+    private static string FormatNumber(string digits, int decimalExponent, bool negative)
+    {
+        var sign = negative ? "-" : string.Empty;
         if (decimalExponent >= 0)
         {
-            integerPart = digits + new string('0', decimalExponent);
-            fractionPart = string.Empty;
-        }
-        else
-        {
-            var point = digits.Length + decimalExponent;
-            if (point > 0)
-            {
-                integerPart = digits[..point];
-                fractionPart = digits[point..];
-            }
-            else
-            {
-                integerPart = "0";
-                fractionPart = new string('0', -point) + digits;
-            }
-
-            fractionPart = fractionPart.TrimEnd('0');
+            return sign + digits + new string('0', decimalExponent);
         }
 
-        var sign = negative ? "-" : string.Empty;
+        var point = digits.Length + decimalExponent;
+        var (integerPart, fractionPart) = point > 0
+            ? (digits[..point], digits[point..])
+            : ("0", new string('0', -point) + digits);
+        fractionPart = fractionPart.TrimEnd('0');
         return fractionPart.Length == 0
             ? sign + integerPart
             : sign + integerPart + "." + fractionPart;
