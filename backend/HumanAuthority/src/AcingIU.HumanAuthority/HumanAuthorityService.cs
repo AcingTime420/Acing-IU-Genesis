@@ -123,11 +123,15 @@ public sealed class HumanAuthorityService
         try
         {
             var result = await _pythonGateway.CheckpointAsync(request, cancellationToken).ConfigureAwait(false);
-            return result.Allowed && result.ReasonCode == "OK"
-                ? new AuthorityDecision("ALLOW_EXECUTION_CONTINUE", "OK")
-                : new AuthorityDecision("DENIED", IsSafeDenialReason(result.ReasonCode)
-                    ? result.ReasonCode
-                    : "AUTHORITY_UNAVAILABLE");
+            if (result.Allowed && result.ReasonCode == "OK")
+            {
+                return new AuthorityDecision("ALLOW_EXECUTION_CONTINUE", "OK");
+            }
+
+            var denialReason = IsSafeDenialReason(result.ReasonCode)
+                ? result.ReasonCode
+                : "AUTHORITY_UNAVAILABLE";
+            return new AuthorityDecision("DENIED", denialReason);
         }
         catch (OperationCanceledException)
         {
