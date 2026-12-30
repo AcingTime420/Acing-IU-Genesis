@@ -206,6 +206,41 @@ public sealed class GoldenAuthorityFixtureTests
     }
 
     [Fact]
+    public void CanonicalizerRejectsIdentifierWithTrailingNewline()
+    {
+        using var fixtures = LoadFixtures();
+        var fixture = Fixture(fixtures, "TC-DRF-01");
+        var proposal = ProposalFor(fixtures, fixture, "TC-DRF-01");
+        proposal["agentId"] = "agent-ops-01\\n";
+
+        Assert.Throws<AuthorityContractException>(() =>
+            AuthorityCanonicalizer.ComputePayloadDigest(JsonSerializer.SerializeToUtf8Bytes(proposal)));
+    }
+
+    [Fact]
+    public async Task InvalidIdempotencyKeyIsRejectedBeforeGatewayClaim()
+    {
+        using var fixtures = LoadFixtures();
+        using var python = LoadPythonReport();
+        var fixture = Fixture(fixtures, "TC-RPL-01");
+        var baselineDigest = python.RootElement.GetProperty("payloadDigest").GetString()!;
+        var proposal = ProposalFor(fixtures, fixture, "TC-RPL-01");
+        var grant = GrantFor(fixture.GetProperty("grantBeforeFirstClaim"), proposal, baselineDigest);
+        var lifecycle = new TestOnlySingleUsePythonGatewayFake();
+        var service = new HumanAuthorityService(new HumanAuthorityContractVerifier(), lifecycle);
+
+        var result = await service.EvaluateAndClaimAsync(
+            JsonSerializer.SerializeToUtf8Bytes(proposal),
+            JsonSerializer.SerializeToUtf8Bytes(grant),
+            ReferenceNow(fixture),
+            "invalid-key\\n");
+
+        Assert.Equal("DENIED", result.Decision);
+        Assert.Equal("INVALID_REQUEST", result.ReasonCode);
+        Assert.Equal(0, lifecycle.ClaimCalls);
+    }
+
+    [Fact]
     public void InvalidPayloadIsDeniedWithoutThrowingAcrossVerifierBoundary()
     {
         var verifier = new HumanAuthorityContractVerifier();
