@@ -113,7 +113,7 @@ Genesis is not a court, regulator, or substitute for qualified legal advice. Leg
 ## Current implementation classification
 
 - **Principle:** APPROVED.
-- **Repository documentation:** proposed in this documentation change; not yet merged.
+- **Repository documentation:** committed on the PR #307 branch; not present on `master` as of 2026-12-30 (merge status must be rechecked before relying on this statement).
 - **Gateway support:** PARTIAL / UNVERIFIED against this principle; existing issue #289 tracks identity/authority, action-bound consent, policy decision, scoped grant, independent enforcement, denial semantics, and correlated evidence.
 - **Legal/rights policy engine:** PLANNED / UNVERIFIED.
 - **Production independent enforcement:** NOT ESTABLISHED by this document.
