@@ -18,7 +18,8 @@ jobs:
       - uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68
         with:
           dotnet-version: '8.0.x'
-      - run: python -m pip install --only-binary=:all: pytest==9.2.0
+      - run: >-
+          python -m pip install --only-binary=:all: pytest==9.2.0
       - name: Verify authority parity
         shell: pwsh
         run: ./scripts/run-authority-golden-parity.ps1 -EvidenceDirectory "$env:RUNNER_TEMP/authority-parity"
