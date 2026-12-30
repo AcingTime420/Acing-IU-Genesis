@@ -6,15 +6,25 @@ permissions:
   contents: read
 jobs:
   authority-parity:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
-      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1
-        with:
-          python-version: '3.14'
+      - name: Set up runner Python 3.14
+        shell: bash
+        run: |
+          shopt -s nullglob
+          candidates=("${RUNNER_TOOL_CACHE:?}/Python"/3.14.*/x64/bin/python3.14)
+          if (( ${#candidates[@]} == 0 )); then
+            echo "::error::Python 3.14 is missing from the hosted runner tool cache."
+            exit 1
+          fi
+          python_bin="$(printf '%s\n' "${candidates[@]}" | sort -V | tail -n 1)"
+          "$python_bin" --version
+          "$python_bin" -m venv "$RUNNER_TEMP/authority-parity-venv"
+          printf '%s\n' "$RUNNER_TEMP/authority-parity-venv/bin" >> "$GITHUB_PATH"
       - uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68
         with:
           dotnet-version: '8.0.x'
