@@ -212,9 +212,21 @@ def run_python_golden_suite() -> dict[str, Any]:
                 )
                 if approval_outcome.status != "APPROVED":
                     raise AssertionError(f"{test_id}: grant registration failed: {approval_outcome}")
+
+                first_outcome = gateway.execute(
+                    _wire(proposal),
+                    _wire(grant),
+                    idempotency_key="golden-replay-key",
+                    credential=policy.agent,
+                )
+                first_dispatch_count = len(dispatched)
+                second_outcome = gateway.execute(
+                    _wire(proposal),
+                    _wire(grant),
+                    idempotency_key="golden-replay-key",
+                    credential=policy.agent,
+                )
                 binding = ledger.binding(parse_grant(_wire(grant)))
-                first_reason, token = ledger.claim(binding, AGENT_ID, "golden-replay-key")
-                second_reason, second_token = ledger.claim(binding, AGENT_ID, "golden-replay-key")
                 connection = sqlite3.connect(database)
                 try:
                     invocation_count = connection.execute(
@@ -223,20 +235,23 @@ def run_python_golden_suite() -> dict[str, Any]:
                     ).fetchone()[0]
                 finally:
                     connection.close()
-                if first_reason != "CLAIMED" or token is None:
-                    raise AssertionError(f"{test_id}: first single-use claim failed")
-                if second_reason != "GRANT_ALREADY_CONSUMED" or second_token is not None:
-                    raise AssertionError(f"{test_id}: replay was not denied")
+
+                if first_outcome.status != "COMPLETED" or first_dispatch_count != 1:
+                    raise AssertionError(f"{test_id}: first gateway execution did not dispatch exactly once")
+                if second_outcome.status != "DENIED" or second_outcome.reason != "GRANT_ALREADY_CONSUMED":
+                    raise AssertionError(f"{test_id}: gateway replay was not denied: {second_outcome}")
+                if len(dispatched) != 1:
+                    raise AssertionError(f"{test_id}: replay caused an additional dispatch")
                 if invocation_count != fixture["expected"]["firstAttemptInvocationCount"]:
                     raise AssertionError(f"{test_id}: invocation count mismatch")
-                if dispatched:
-                    raise AssertionError(f"{test_id}: claim test unexpectedly dispatched work")
+
                 audit_trace = _audit_trace(test_id, proposal, grant, ledger)
                 results[test_id] = {
                     "firstAttemptDecision": "APPROVED_FOR_EXECUTION",
                     "firstAttemptInvocationCount": invocation_count,
                     "secondAttemptDecision": "DENIED",
-                    "secondAttemptReasonCode": second_reason,
+                    "secondAttemptReasonCode": second_outcome.reason,
+                    "dispatchCount": len(dispatched),
                     "failClosed": True,
                     "audit": audit_trace,
                 }
