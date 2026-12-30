@@ -178,11 +178,12 @@ def _instant(value: Any) -> datetime:
 
 def parse_proposal(raw: bytes) -> BoundAction:
     value = _decode(raw)
-    _closed(value, _PROPOSAL, frozenset({"deviceContext"}))
+    _closed(value, _PROPOSAL, frozenset({"deviceContext", "clientHints"}))
     if type(value["materialParameters"]) is not dict:
         raise InvalidRequest("materialParameters must be an object")
-    if "deviceContext" in value and type(value["deviceContext"]) is not dict:
-        raise InvalidRequest("deviceContext must be an object")
+    for metadata_key in ("deviceContext", "clientHints"):
+        if metadata_key in value and type(value[metadata_key]) is not dict:
+            raise InvalidRequest(f"{metadata_key} must be an object")
     canonical = _canonical({key: value[key] for key in _BOUND_FIELDS})
     return BoundAction(
         subject_id=identifier(value["subjectId"]),

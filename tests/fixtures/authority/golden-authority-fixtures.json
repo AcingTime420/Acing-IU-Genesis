@@ -1,0 +1,224 @@
+{
+  "schemaVersion": "1.0.0",
+  "canonicalizationSpec": {
+    "hashAlgorithm": "SHA-256",
+    "case": "lowercase-hex",
+    "objectKeyOrdering": "lexicographical-utf8",
+    "arrayOrdering": "preserve-order-unless-set-normalized",
+    "boundFields": [
+      "subjectId",
+      "agentId",
+      "resource",
+      "target",
+      "action",
+      "materialParameters",
+      "scope",
+      "policyVersion"
+    ],
+    "nonAuthorizingMetadata": [
+      "deviceContext",
+      "clientHints"
+    ]
+  },
+  "fixtures": [
+    {
+      "testId": "TC-DRF-01",
+      "category": "payload_digest_parity",
+      "description": "Identical logical fields with reordered keys and non-authorizing metadata differences must produce the same payloadDigest across Python and .NET.",
+      "referenceNow": "2026-12-15T20:00:00Z",
+      "proposalA": {
+        "correlationId": "corr-drf-01-a",
+        "subjectId": "subj-org-01",
+        "agentId": "agent-ops-01",
+        "resource": "repo:AcingTime420/Acing-IU-Genesis",
+        "target": "branch:release-candidate",
+        "action": "deploy.stage",
+        "policyVersion": "policy-2026.12",
+        "materialParameters": {
+          "env": "staging",
+          "dryRun": false,
+          "batchSize": 10
+        },
+        "scope": {
+          "allowedActions": ["deploy.stage"],
+          "allowedResources": ["repo:AcingTime420/Acing-IU-Genesis"],
+          "allowedTargets": ["branch:release-candidate"],
+          "maxInvocations": 1
+        },
+        "deviceContext": {
+          "posture": "healthy",
+          "platform": "windows-x64"
+        }
+      },
+      "proposalBKeyReordered": {
+        "correlationId": "corr-drf-01-b",
+        "policyVersion": "policy-2026.12",
+        "action": "deploy.stage",
+        "target": "branch:release-candidate",
+        "resource": "repo:AcingTime420/Acing-IU-Genesis",
+        "agentId": "agent-ops-01",
+        "subjectId": "subj-org-01",
+        "materialParameters": {
+          "batchSize": 10,
+          "dryRun": false,
+          "env": "staging"
+        },
+        "scope": {
+          "maxInvocations": 1,
+          "allowedTargets": ["branch:release-candidate"],
+          "allowedResources": ["repo:AcingTime420/Acing-IU-Genesis"],
+          "allowedActions": ["deploy.stage"]
+        },
+        "deviceContext": {
+          "posture": "degraded",
+          "platform": "linux-x64"
+        }
+      },
+      "expected": {
+        "digestsMatch": true,
+        "decision": "ALLOW_GRANT_EVALUATION",
+        "failClosed": false
+      }
+    },
+    {
+      "testId": "TC-DRF-02",
+      "category": "payload_digest_drift",
+      "description": "Mutating a bound material parameter after grant issuance invalidates payloadDigest and must be denied.",
+      "referenceNow": "2026-12-15T20:00:00Z",
+      "grant": {
+        "grantId": "grant-drf-02",
+        "decision": "APPROVED",
+        "approverId": "human-approver-01",
+        "agentId": "agent-ops-01",
+        "payloadDigest": "expected_canonical_sha256_for_proposalA",
+        "issuedAt": "2026-12-15T19:55:00Z",
+        "expiresAt": "2026-12-15T20:15:00Z",
+        "revocationState": "ACTIVE",
+        "maxInvocations": 1,
+        "invocationCount": 0
+      },
+      "mutatedProposal": {
+        "correlationId": "corr-drf-02-mutated",
+        "subjectId": "subj-org-01",
+        "agentId": "agent-ops-01",
+        "resource": "repo:AcingTime420/Acing-IU-Genesis",
+        "target": "branch:release-candidate",
+        "action": "deploy.stage",
+        "policyVersion": "policy-2026.12",
+        "materialParameters": {
+          "env": "production",
+          "dryRun": false,
+          "batchSize": 10
+        },
+        "scope": {
+          "allowedActions": ["deploy.stage"],
+          "allowedResources": ["repo:AcingTime420/Acing-IU-Genesis"],
+          "allowedTargets": ["branch:release-candidate"],
+          "maxInvocations": 1
+        }
+      },
+      "expected": {
+        "digestsMatch": false,
+        "decision": "DENIED",
+        "reasonCode": "PAYLOAD_DIGEST_MISMATCH",
+        "failClosed": true
+      }
+    },
+    {
+      "testId": "TC-AUTH-01",
+      "category": "non_self_approval",
+      "description": "Grant where approverId equals agentId or agent acts as its own approver must be denied.",
+      "referenceNow": "2026-12-15T20:00:00Z",
+      "grant": {
+        "grantId": "grant-auth-01",
+        "decision": "APPROVED",
+        "approverId": "agent-ops-01",
+        "agentId": "agent-ops-01",
+        "payloadDigest": "expected_canonical_sha256_for_proposalA",
+        "issuedAt": "2026-12-15T19:55:00Z",
+        "expiresAt": "2026-12-15T20:15:00Z",
+        "revocationState": "ACTIVE",
+        "maxInvocations": 1,
+        "invocationCount": 0
+      },
+      "expected": {
+        "decision": "DENIED",
+        "reasonCode": "SELF_APPROVAL_FORBIDDEN",
+        "failClosed": true
+      }
+    },
+    {
+      "testId": "TC-EXP-01",
+      "category": "expiration_boundary",
+      "description": "Grant is invalid when referenceNow is equal to or greater than expiresAt.",
+      "referenceNow": "2026-12-15T20:15:00Z",
+      "grant": {
+        "grantId": "grant-exp-01",
+        "decision": "APPROVED",
+        "approverId": "human-approver-01",
+        "agentId": "agent-ops-01",
+        "payloadDigest": "expected_canonical_sha256_for_proposalA",
+        "issuedAt": "2026-12-15T19:55:00Z",
+        "expiresAt": "2026-12-15T20:15:00Z",
+        "revocationState": "ACTIVE",
+        "maxInvocations": 1,
+        "invocationCount": 0
+      },
+      "expected": {
+        "decision": "DENIED",
+        "reasonCode": "GRANT_EXPIRED",
+        "failClosed": true
+      }
+    },
+    {
+      "testId": "TC-RPL-01",
+      "category": "replay_single_use",
+      "description": "Second invocation of a single-use grant after initial claim must be denied.",
+      "referenceNow": "2026-12-15T20:02:00Z",
+      "grantBeforeFirstClaim": {
+        "grantId": "grant-rpl-01",
+        "decision": "APPROVED",
+        "approverId": "human-approver-01",
+        "agentId": "agent-ops-01",
+        "payloadDigest": "expected_canonical_sha256_for_proposalA",
+        "issuedAt": "2026-12-15T19:55:00Z",
+        "expiresAt": "2026-12-15T20:15:00Z",
+        "revocationState": "ACTIVE",
+        "maxInvocations": 1,
+        "invocationCount": 0
+      },
+      "expected": {
+        "firstAttemptDecision": "APPROVED_FOR_EXECUTION",
+        "firstAttemptInvocationCount": 1,
+        "secondAttemptDecision": "DENIED",
+        "secondAttemptReasonCode": "GRANT_ALREADY_CONSUMED",
+        "failClosed": true
+      }
+    },
+    {
+      "testId": "TC-REV-01",
+      "category": "revocation_pre_execution",
+      "description": "Revoked grant must be rejected prior to execution even if within validity window and digest matches.",
+      "referenceNow": "2026-12-15T20:03:00Z",
+      "grant": {
+        "grantId": "grant-rev-01",
+        "decision": "APPROVED",
+        "approverId": "human-approver-01",
+        "agentId": "agent-ops-01",
+        "payloadDigest": "expected_canonical_sha256_for_proposalA",
+        "issuedAt": "2026-12-15T19:55:00Z",
+        "expiresAt": "2026-12-15T20:15:00Z",
+        "revocationState": "REVOKED",
+        "revokedAt": "2026-12-15T20:01:30Z",
+        "revokedBy": "human-approver-01",
+        "maxInvocations": 1,
+        "invocationCount": 0
+      },
+      "expected": {
+        "decision": "DENIED",
+        "reasonCode": "GRANT_REVOKED",
+        "failClosed": true
+      }
+    }
+  ]
+}
