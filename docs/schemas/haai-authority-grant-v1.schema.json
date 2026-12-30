@@ -1,0 +1,123 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Proposed Genesis authority grant claims v1",
+  "description": "Design only. Schema validation does not establish authority or signature validity.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "issuer",
+    "audience",
+    "grantId",
+    "humanIssuer",
+    "humanSubject",
+    "workloadIssuer",
+    "workloadSubject",
+    "tenantId",
+    "action",
+    "resource",
+    "target",
+    "approvalEvidenceRef",
+    "payloadDigest",
+    "policyDigest",
+    "issuedAt",
+    "notBefore",
+    "expiresAt",
+    "version",
+    "delegationDepth"
+  ],
+  "properties": {
+    "issuer": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 512
+    },
+    "audience": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 512
+    },
+    "grantId": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 512
+    },
+    "humanIssuer": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 512
+    },
+    "humanSubject": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 512
+    },
+    "workloadIssuer": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 512
+    },
+    "workloadSubject": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 512
+    },
+    "tenantId": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 512
+    },
+    "action": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 512
+    },
+    "resource": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 512
+    },
+    "target": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 512
+    },
+    "approvalEvidenceRef": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 512
+    },
+    "payloadDigest": {
+      "type": "string",
+      "pattern": "^[a-f0-9]{64}$",
+      "minLength": 64,
+      "maxLength": 64
+    },
+    "policyDigest": {
+      "type": "string",
+      "pattern": "^[a-f0-9]{64}$",
+      "minLength": 64,
+      "maxLength": 64
+    },
+    "issuedAt": {
+      "type": "string",
+      "format": "date-time",
+      "maxLength": 40
+    },
+    "notBefore": {
+      "type": "string",
+      "format": "date-time",
+      "maxLength": 40
+    },
+    "expiresAt": {
+      "type": "string",
+      "format": "date-time",
+      "maxLength": 40
+    },
+    "version": {
+      "const": "1"
+    },
+    "delegationDepth": {
+      "const": 0
+    }
+  }
+}
