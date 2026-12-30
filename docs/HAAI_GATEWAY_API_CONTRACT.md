@@ -276,3 +276,16 @@ No production credentials, paid services, public endpoint, or external enrollmen
 ## 12. Change control
 
 This proposal must be reviewed against the existing Python Gateway, .NET contracts, threat model, identity service, policy service, audit design, and repository governance before implementation. Any incompatible contract change requires a version increment and migration plan. The model or agent cannot alter this contract, grant itself permissions, or approve its own access.
+
+
+## 13. Explicit migration delta against the current .NET adapter interface
+
+Repository inspection of the current PR #282 source found that `GrantClaimRequest` currently contains `AgentId` and `ReferenceNow`, and `GrantCheckpointRequest` contains `ReferenceNow`. These fields are not acceptable as authoritative API inputs:
+
+- `AgentId` is currently read from proposal JSON. Proposal content is untrusted and must not establish workload identity. The Gateway must derive the workload subject from authenticated transport credentials and compare any diagnostic claim rather than trust it.
+- `ReferenceNow` is caller-controlled. It must be removed from the network contract and from authoritative .NET-to-Gateway requests. The Gateway's trusted clock determines issued-at, expiry, and revocation decisions.
+- The .NET adapter may retain a local observation timestamp for diagnostics only, clearly marked non-authoritative and excluded from authorization decisions and signed authority receipts.
+
+Before an HTTP adapter is implemented, revise the internal request DTOs and tests so that no caller-supplied agent identity or time value is serialized as an authority fact. This change must be made on a separately reviewed implementation branch, not silently folded into this documentation-only PR.
+
+The current Python Gateway source also exposes Python methods rather than a reviewed HTTP API. Endpoint names in this document are proposed resource semantics; the eventual adapter must map them to existing Gateway operations without duplicating grant state or bypassing the Gateway's policy, identity, ledger, and executor boundaries.
