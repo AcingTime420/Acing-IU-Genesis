@@ -69,6 +69,16 @@ public sealed class HumanAuthorityService
             return evaluation;
         }
 
+        string validatedIdempotencyKey;
+        try
+        {
+            validatedIdempotencyKey = ValidateIdempotencyKey(idempotencyKey);
+        }
+        catch (ArgumentException)
+        {
+            return new AuthorityDecision("DENIED", "INVALID_REQUEST", evaluation.PayloadDigest);
+        }
+
         try
         {
             using var proposal = System.Text.Json.JsonDocument.Parse(proposalJson);
@@ -78,7 +88,7 @@ public sealed class HumanAuthorityService
                 proposal.RootElement.GetProperty("correlationId").GetString()!,
                 evaluation.PayloadDigest,
                 proposal.RootElement.GetProperty("agentId").GetString()!,
-                ValidateIdempotencyKey(idempotencyKey),
+                validatedIdempotencyKey,
                 referenceNow.ToUniversalTime());
 
             var result = await _pythonGateway.ClaimAsync(request, cancellationToken).ConfigureAwait(false);
@@ -134,8 +144,9 @@ public sealed class HumanAuthorityService
         if (string.IsNullOrWhiteSpace(value) || value.Length > 128 ||
             !System.Text.RegularExpressions.Regex.IsMatch(
                 value,
-                "^[A-Za-z0-9][A-Za-z0-9._:@/\\-]{0,127}$",
-                System.Text.RegularExpressions.RegexOptions.CultureInvariant))
+                "^[A-Za-z0-9][A-Za-z0-9._:@/\\\\-]{0,127}\\\\z",
+                System.Text.RegularExpressions.RegexOptions.CultureInvariant,
+                TimeSpan.FromMilliseconds(100)))
         {
             throw new ArgumentException("invalid idempotency key", nameof(value));
         }
