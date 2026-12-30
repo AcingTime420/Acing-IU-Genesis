@@ -28,7 +28,7 @@ public static class AuthorityCanonicalizer
         new(["allowedActions", "allowedResources", "allowedTargets", "maxInvocations"], StringComparer.Ordinal);
 
     private static readonly Regex IdentifierPattern =
-        new("^[A-Za-z0-9][A-Za-z0-9._:@/\\-]{0,127}$", RegexOptions.CultureInvariant | RegexOptions.Compiled);
+        new("^[A-Za-z0-9][A-Za-z0-9._:@/\\-]{0,127}\\z", RegexOptions.CultureInvariant | RegexOptions.Compiled, TimeSpan.FromMilliseconds(100));
 
     private static readonly UTF8Encoding StrictUtf8 = new(false, true);
 
@@ -90,8 +90,16 @@ public static class AuthorityCanonicalizer
                     MaxDepth = 24
                 });
             var budget = 8_192;
-            ValidateTree(document.RootElement, 0, ref budget);
-            return document;
+            try
+            {
+                ValidateTree(document.RootElement, 0, ref budget);
+                return document;
+            }
+            catch
+            {
+                document.Dispose();
+                throw;
+            }
         }
         catch (JsonException exception)
         {
