@@ -44,6 +44,7 @@ public sealed class AuthController : ControllerBase
     [HttpPost("login")]
     [AllowAnonymous]
     [ProducesResponseType(typeof(AuthResponse), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(MfaLoginChallenge), StatusCodes.Status202Accepted)]
     public async Task<IActionResult> Login([FromBody] LoginRequest request, CancellationToken ct)
     {
         if (!ModelState.IsValid)
@@ -51,10 +52,32 @@ public sealed class AuthController : ControllerBase
 
         var ua = Request.Headers.UserAgent.ToString();
         var ip = HttpContext.Connection.RemoteIpAddress?.ToString();
-        var (response, error, status) = await _auth.LoginAsync(request, ua, ip, HttpContext.TraceIdentifier, ct);
+        var (response, error, status, challenge) = await _auth.LoginAsync(request, ua, ip, HttpContext.TraceIdentifier, ct);
+        if (challenge is not null && status == 202)
+        {
+            Response.Headers.CacheControl = "no-store";
+            return StatusCode(status, challenge);
+        }
         if (response is null)
             return ProblemResult(status, "Unauthorized", error!);
 
+        SetRefreshCookie(response.RefreshToken);
+        return Ok(response);
+    }
+
+    [HttpPost("login/mfa")]
+    [AllowAnonymous]
+    [ProducesResponseType(typeof(AuthResponse), StatusCodes.Status200OK)]
+    public async Task<IActionResult> CompleteMfaLogin([FromBody] MfaLoginRequest request, CancellationToken ct)
+    {
+        Response.Headers.CacheControl = "no-store";
+        if (!ModelState.IsValid)
+            return ProblemResult(400, "Validation failed", "Invalid MFA challenge payload.");
+        var (response, error, status) = await _auth.CompleteMfaLoginAsync(request,
+            Request.Headers.UserAgent.ToString(), HttpContext.Connection.RemoteIpAddress?.ToString(),
+            HttpContext.TraceIdentifier, ct);
+        if (response is null)
+            return ProblemResult(status, "Unauthorized", error!);
         SetRefreshCookie(response.RefreshToken);
         return Ok(response);
     }
