@@ -20,6 +20,22 @@ public sealed class LoginRequest
     public string Password { get; set; } = string.Empty;
 }
 
+public sealed class MfaLoginRequest
+{
+    [Required, StringLength(64, MinimumLength = 64), RegularExpression("^[0-9A-Fa-f]{64}$")]
+    public string Challenge { get; set; } = string.Empty;
+
+    [Required, RegularExpression("^[0-9]{6}$")]
+    public string Code { get; set; } = string.Empty;
+}
+
+public sealed class MfaLoginChallenge
+{
+    public bool MfaRequired { get; } = true;
+    public string Challenge { get; set; } = string.Empty;
+    public int ExpiresInSeconds { get; } = 120;
+}
+
 public sealed class RefreshRequest
 {
     [Required]

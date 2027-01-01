@@ -30,6 +30,7 @@ var redisConn = builder.Configuration["Redis:Connection"]
 builder.Services.AddSingleton<IConnectionMultiplexer>(_ =>
     ConnectionMultiplexer.Connect(redisConn));
 builder.Services.AddSingleton<ITokenRevocationStore, RedisTokenRevocationStore>();
+builder.Services.AddSingleton<IMfaLoginState, RedisMfaLoginState>();
 
 // ---------------------------------------------------------------------------
 // Domain services
